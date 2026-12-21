@@ -2,7 +2,7 @@
 
 [MessagePack](https://github.com/msgpack/msgpack/blob/master/spec.md) for
 Sersir on **Nimony 0.6.5**. Decode typed values directly from `openArray[byte]`.
-No mandatory tree, plugin, I/O layer or dependency on another adapter.
+No mandatory tree, I/O layer or dependency on another adapter.
 
 ## Build
 
@@ -20,14 +20,12 @@ bench/run.sh
 
 ```nim
 import std/assertions
-import sersir/derive
+import sersir
 import sersir_msgpack
 
-serde:
-  type Packet[T, B] = object
-    name: T
-    raw: B
-
+type Packet[T, B] {.serde.} = object
+  name: T
+  raw: B
 let packet = Packet[string, seq[byte]](name: "Ada", raw: @[0'u8, 255])
 case toMsgPack(packet)
 of Ok(bytes):

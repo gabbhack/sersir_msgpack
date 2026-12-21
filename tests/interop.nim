@@ -1,18 +1,16 @@
 ## Run from interop.py in a fresh directory, not as a library dependency.
 import std/[syncio, assertions, result]
-import sersir/derive
+import sersir
 import sersir_msgpack
 import sersir_msgpack/value
 
-serde:
-  type Event = object
-    time: Timestamp
-    id: uint64
-    name: string
-    raw: seq[byte]
-    extra: Extension
-    rates: seq[float32]
-
+type Event {.serde.} = object
+  time: Timestamp
+  id: uint64
+  name: string
+  raw: seq[byte]
+  extra: Extension
+  rates: seq[float32]
 proc exchange() {.raises.} =
   let input = readFile("python.msgpack")
   var buf = newSeq[byte](input.len)

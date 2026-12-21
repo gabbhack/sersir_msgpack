@@ -1,5 +1,5 @@
 import std/[assertions, result]
-import sersir/derive
+import sersir
 import sersir_msgpack
 
 proc firstChar(data: openArray[char]): uint {.raises: SerdeFailure.} =
@@ -11,17 +11,15 @@ proc firstByte(data: openArray[byte]): uint {.raises: SerdeFailure.} =
 proc textAddr[D: Deserializer](d: var D): uint {.raises: SerdeFailure.} = d.readChars(firstChar)
 proc binaryAddr[D: Deserializer](d: var D): uint {.raises: SerdeFailure.} = d.readByteSlice(firstByte)
 
-serde:
-  type
-    Capture = object
-      t {.deserializeWith(textAddr).}: uint
-      b {.deserializeWith(binaryAddr).}: uint
-      id: int
-    Row[T, B] = object
-      t: T
-      b: B
-      id: int
-
+type
+  Capture {.serde.} = object
+    t {.deserializeWith(textAddr).}: uint
+    b {.deserializeWith(binaryAddr).}: uint
+    id: int
+  Row[T, B] {.serde.} = object
+    t: T
+    b: B
+    id: int
 let framed = @[0'u8, 0x83, 161, 116, 161, 97, 161, 98, 196, 2, 0, 255, 162, 105, 100, 7, 0]
 let wire = framed.toOpenArray(1, framed.len-2)
 case fromMsgPack(wire, Capture)

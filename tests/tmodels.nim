@@ -1,19 +1,17 @@
 import std/[assertions, result, opt, tables]
-import sersir/[derive, maps]
+import sersir, sersir/maps
 import sersir_msgpack
 
-serde:
-  type
-    Outcome[T] = object
-      case
-      of Ready: data: T
-      of Empty: discard
-    Base = object of RootObj
-      id {.aliases("old", "a/b~").}: uint8
-    Event[T] = object of Base
-      v: Outcome[T]
-      note {.defaultValue: "hello".}: string
-
+type
+  Outcome[T] {.serde.} = object
+    case
+    of Ready: data: T
+    of Empty: discard
+  Base {.serde.} = object of RootObj
+    id {.aliases("old", "a/b~").}: uint8
+  Event[T] {.serde.} = object of Base
+    v: Outcome[T]
+    note {.defaultValue: "hello".}: string
 let raw = @[0x82'u8, 0xa1, 118, 0x81, 0xa5, 82, 101, 97, 100, 121, 0x81, 0xa4, 100, 97, 116, 97, 42,
   0xa3, 111, 108, 100, 1]
 case fromMsgPack(raw, Event[int])
@@ -32,12 +30,11 @@ assert err.kind == duplicateField and err.path == "/a~1b~0"
 let missing = fromMsgPack([0x80'u8], Event[int]).error(default(SerdeError))
 assert missing.kind == missingField and missing.path == "/id"
 
-serde:
-  type Packet = object
-    x: int
+type Packet {.serde.} = object
+  x: int
 # Ignore one nested value with non-string keys, raw binary, ext, time, floats and nil.
 let extra = @[0x82'u8, 0xa1, 121, 0x82, 0x91, 0xc2, 0xc4, 1, 0xc1,
-    0xd4, 4, 0, 0x94, 0xd6, 255, 1,2,3,4, 0xc0, 0xca, 0,0,0,0, 0xff, 0xa1, 120, 7]
+    0xd4, 4, 0, 0x94, 0xd6, 255, 1, 2, 3, 4, 0xc0, 0xca, 0, 0, 0, 0, 0xff, 0xa1, 120, 7]
 assert fromMsgPack(extra, Packet).get(default(Packet)).x == 7
 let badKey = fromMsgPack([0x81'u8, 0, 0], Packet).error(default(SerdeError))
 assert badKey.kind == wrongType
@@ -50,7 +47,7 @@ deriveSerde(Plain)
 assert fromMsgPack(extra, Plain).error(default(SerdeError)).kind == unknownField
 assert toMsgPack(Plain(x: 1)).get(@[]) == @[0x81'u8, 161, 120, 1]
 
-let stringKeys = fromMsgPack([0x82'u8, 161, 97, 1, 161, 97, 2], Table[string,int]).error(default(SerdeError))
+let stringKeys = fromMsgPack([0x82'u8, 161, 97, 1, 161, 97, 2], Table[string, int]).error(default(SerdeError))
 assert stringKeys.kind == duplicateField and stringKeys.path == "/a"
 let dupKeys = fromMsgPack([0x82'u8, 7, 1, 0xcc, 7, 2], Table[int, int]).error(default(SerdeError))
 assert dupKeys.kind == duplicateField and dupKeys.path == "/1/key"
