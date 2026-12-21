@@ -14,3 +14,7 @@ of Ok(doc):
   assert text == "é" and data == [0'u8, 0xc1, 0xff]
   assert toMsgPack(doc).get(@[]) == wire
 of Err(e): assert false, e.message
+
+when declared(MsgReader) or declared(MsgWriter) or declared(serde) or declared(beginSeq) or
+    declared(Value) or declared(checkNanos) or declared(matchField) or declared(ssWriteFlag):
+  {.error: "unexpected export from sersir_msgpack".}

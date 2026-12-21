@@ -175,7 +175,7 @@ proc nextKnownField*(d: var MsgReader; index: int; names: openArray[string]): Fi
   result = matchField(d.input.chars.slice(part), names)
 proc closeRecord*(d: var MsgReader) = d.closeMap()
 
-proc extHeader*(d: var MsgReader): tuple[code: int8, size: int] {.raises: SerdeFailure.} =
+proc extHeader*(d: var MsgReader): tuple[code: int8; size: int] {.raises: SerdeFailure.} =
   let m = d.tag()
   var n = 0
   case m
@@ -239,7 +239,8 @@ proc finishRead*(d: var MsgReader) {.raises: SerdeFailure.} =
   if d.depth != 0: reject(invalidSyntax, "unfinished container")
   if d.pos != d.input.len: reject(trailingData, "trailing MessagePack data")
 
-proc fromMsgPack*[T: Deserializable[MsgReader]](input: openArray[byte]; t: typedesc[T]): Result[T, SerdeError] {.untyped.} =
+proc fromMsgPack*[T: Deserializable[MsgReader]](input: openArray[byte]; t: typedesc[T]): Result[T,
+    SerdeError] {.untyped.} =
   ## Decode one complete value. All returned strings and sequences are owned.
   var d = reader(input)
   result = decode(d, T)
