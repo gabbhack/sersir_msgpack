@@ -1,0 +1,251 @@
+## Checked reader over a stable byte slice. No input-sized scratch buffer.
+import std/unicode
+import sersir
+import sersir/keys
+import sersir_msgpack/wire
+
+type
+  MsgReader* = object
+    input: openArray[byte]
+    pos, depth: int
+    records: array[MaxDepth, int]
+    lend: bool
+  MsgKind* = enum
+    mpNil, mpBool, mpUnsigned, mpSigned, mpFloat32, mpFloat64,
+    mpString, mpBinary, mpExt, mpArray, mpMap
+
+func reader*(input: openArray[byte]): MsgReader = MsgReader(input: input)
+func position*(d: MsgReader): int = d.pos
+
+proc peek(d: MsgReader): byte {.raises: SerdeFailure.} =
+  if d.pos >= d.input.len: reject(invalidSyntax, "truncated MessagePack")
+  result = d.input[d.pos]
+  if result == 0xc1: reject(invalidSyntax, "reserved MessagePack marker")
+
+proc peekKind*(d: MsgReader): MsgKind {.raises: SerdeFailure.} =
+  ## Inspect the next marker without consuming it. Only markers reserve 0xc1.
+  case d.peek()
+  of 0..127, 0xcc..0xcf: result = mpUnsigned
+  of 0xe0..0xff, 0xd0..0xd3: result = mpSigned
+  of 0x80..0x8f, 0xde, 0xdf: result = mpMap
+  of 0x90..0x9f, 0xdc, 0xdd: result = mpArray
+  of 0xa0..0xbf, 0xd9..0xdb: result = mpString
+  of 0xc0: result = mpNil
+  of 0xc2, 0xc3: result = mpBool
+  of 0xc4..0xc6: result = mpBinary
+  of 0xca: result = mpFloat32
+  of 0xcb: result = mpFloat64
+  else: result = mpExt
+
+proc tag(d: var MsgReader): byte {.raises: SerdeFailure.} =
+  result = d.peek()
+  inc d.pos
+
+proc word(d: var MsgReader; width: int): uint64 {.raises: SerdeFailure.} =
+  if width > d.input.len - d.pos: reject(invalidSyntax, "truncated number")
+  result = 0
+  for i in 0 ..< width:
+    result = (result shl 8) or uint64(d.input[d.pos])
+    inc d.pos
+
+proc length(d: var MsgReader; width: int): int {.raises: SerdeFailure.} =
+  let n = d.word(width)
+  if n > uint64(high(int)): reject(outOfRange, "length outside int")
+  result = int(n)
+
+proc readPresence*(d: var MsgReader): bool {.raises: SerdeFailure.} =
+  result = d.peek() != 0xc0
+  if not result: inc d.pos
+
+proc readBool*(d: var MsgReader): bool {.raises: SerdeFailure.} =
+  case d.tag()
+  of 0xc2: result = false
+  of 0xc3: result = true
+  else: reject(wrongType, "expected bool")
+
+proc integer(d: var MsgReader; signed: bool): uint64 {.raises: SerdeFailure.} =
+  let m = d.tag()
+  var x = 0'i64
+  case m
+  of 0..127: return uint64(m)
+  of 0xcc..0xcf:
+    let n = d.word(1 shl (int(m)-0xcc))
+    if signed and n > uint64(high(int64)): reject(outOfRange, "integer outside int64")
+    return n
+  of 0xe0..0xff: x = int64(m) - 256
+  of 0xd0: x = int64(cast[int8](uint8(d.word(1))))
+  of 0xd1: x = int64(cast[int16](uint16(d.word(2))))
+  of 0xd2: x = int64(cast[int32](uint32(d.word(4))))
+  of 0xd3: x = cast[int64](d.word(8))
+  else: reject(wrongType, "expected integer")
+  if not signed and x < 0: reject(outOfRange, "negative unsigned integer")
+  result = cast[uint64](x)
+
+proc readUInt*(d: var MsgReader): uint64 {.raises: SerdeFailure.} = d.integer(false)
+proc readInt*(d: var MsgReader): int64 {.raises: SerdeFailure.} = cast[int64](d.integer(true))
+
+proc readFloat*[F: SomeFloat](d: var MsgReader; t: typedesc[F]): F {.untyped, raises: SerdeFailure.} =
+  case d.tag()
+  of 0xca: result = F(cast[float32](uint32(d.word(4))))
+  of 0xcb:
+    let n = cast[float64](d.word(8))
+    when F is float32:
+      const limit = 3.4028234663852886e38
+      if (n > limit and n < Inf) or (n < -limit and n > NegInf):
+        reject(outOfRange, "number outside float32")
+    result = F(n)
+  else: reject(wrongType, "expected float")
+
+proc take(d: var MsgReader; n: int): ByteSpan {.raises: SerdeFailure.} =
+  result = span(d.input, d.pos, n)
+  d.pos += n
+
+proc binary(d: var MsgReader): ByteSpan {.raises: SerdeFailure.} =
+  let m = d.tag()
+  if m < 0xc4 or m > 0xc6: reject(wrongType, "expected binary")
+  let n = d.length(1 shl (int(m)-0xc4))
+  result = d.take(n)
+
+proc text(d: var MsgReader): TextSpan {.raises: SerdeFailure.} =
+  let m = d.tag()
+  var n = 0
+  case m
+  of 0xa0..0xbf: n = int(m)-0xa0
+  of 0xd9..0xdb: n = d.length(1 shl (int(m)-0xd9))
+  else: reject(wrongType, "expected UTF-8 string")
+  let input = d.input.chars
+  result = span(input, d.pos, n)
+  if validateUtf8(input.slice(result)) != -1: reject(invalidSyntax, "invalid UTF-8")
+  d.pos += n
+
+proc readByteSpan*(d: var MsgReader): ByteSpan {.raises: SerdeFailure.} =
+  if not d.lend: reject(unsupportedValue, "ByteSpan requires fromMsgPackBorrowed")
+  result = d.binary()
+proc readTextSpan*(d: var MsgReader): TextSpan {.raises: SerdeFailure.} =
+  if not d.lend: reject(unsupportedValue, "TextSpan requires fromMsgPackBorrowed")
+  result = d.text()
+
+proc readBytes*(d: var MsgReader): seq[byte] {.raises: SerdeFailure.} =
+  let part = d.binary()
+  result = @(d.input.slice(part))
+proc readString*(d: var MsgReader): string {.raises: SerdeFailure.} =
+  let part = d.text()
+  result = ""
+  result.add d.input.chars.slice(part)
+
+proc applyBytes*[R](d: var MsgReader;
+    consume: proc (data: openArray[byte]): R {.raises: SerdeFailure.}): R {.raises: SerdeFailure.} =
+  let part = d.binary()
+  result = consume(d.input.slice(part))
+proc applyChars*[R](d: var MsgReader;
+    consume: proc (data: openArray[char]): R {.raises: SerdeFailure.}): R {.raises: SerdeFailure.} =
+  let part = d.text()
+  result = consume(d.input.chars.slice(part))
+
+proc container(d: var MsgReader; fixed, long, arity: int): int {.raises: SerdeFailure.} =
+  if d.depth >= MaxDepth: reject(outOfRange, "container depth exceeded")
+  let m = int(d.tag())
+  if m >= fixed and m < fixed+16: result = m-fixed
+  elif m == long: result = d.length(2)
+  elif m == long+1: result = d.length(4)
+  elif arity == 1: reject(wrongType, "expected array")
+  else: reject(wrongType, "expected map")
+  # At least one marker byte per child, even for nil and empty strings.
+  if result > (d.input.len - d.pos) div arity: reject(invalidSyntax, "truncated container")
+  inc d.depth
+
+proc openSeq*(d: var MsgReader): int {.raises: SerdeFailure.} = d.container(0x90, 0xdc, 1)
+proc nextElement*(d: var MsgReader; index, count: int): bool = index < count
+proc closeSeq*(d: var MsgReader) = dec d.depth
+proc openMap*(d: var MsgReader): int {.raises: SerdeFailure.} = d.container(0x80, 0xde, 2)
+proc nextKey*(d: var MsgReader; index, count: int): bool = index < count
+proc nextValue*(d: var MsgReader; index: int) = discard
+proc closeMap*(d: var MsgReader) = dec d.depth
+proc namedFields*(d: MsgReader) = discard
+
+proc openRecord*(d: var MsgReader) {.raises: SerdeFailure.} =
+  let n = d.openMap()
+  d.records[d.depth-1] = n
+proc nextField*(d: var MsgReader; index, count: int): FieldKey {.raises: SerdeFailure.} =
+  if index == d.records[d.depth-1]: return NoField()
+  result = ByName(name: d.readString())
+proc nextKnownField*(d: var MsgReader; index: int; names: openArray[string]): FieldKey {.raises: SerdeFailure.} =
+  if index == d.records[d.depth-1]: return NoField()
+  let part = d.text()
+  result = matchField(d.input.chars.slice(part), names)
+proc closeRecord*(d: var MsgReader) = d.closeMap()
+
+proc extHeader*(d: var MsgReader): tuple[code: int8, size: int] {.raises: SerdeFailure.} =
+  let m = d.tag()
+  var n = 0
+  case m
+  of 0xd4..0xd8: n = 1 shl (int(m)-0xd4)
+  of 0xc7..0xc9: n = d.length(1 shl (int(m)-0xc7))
+  else: reject(wrongType, "expected extension")
+  let code = cast[int8](uint8(d.word(1)))
+  if n > d.input.len-d.pos: reject(invalidSyntax, "truncated extension")
+  result = (code: code, size: n)
+
+proc timestampBody*(d: var MsgReader; n: int): Timestamp {.raises: SerdeFailure.} =
+  case n
+  of 4: result = Timestamp(seconds: int64(d.word(4)))
+  of 8:
+    let x = d.word(8)
+    result = Timestamp(seconds: int64(x and 0x3ffffffff'u64), nanoseconds: uint32(x shr 34))
+  of 12:
+    let ns = uint32(d.word(4))
+    result = Timestamp(seconds: cast[int64](d.word(8)), nanoseconds: ns)
+  else: reject(invalidValue, "bad timestamp size")
+  checkNanos(result.nanoseconds)
+
+proc extBody*(d: var MsgReader; code: int8; n: int): Extension {.raises: SerdeFailure.} =
+  let part = d.take(n)
+  result = Extension(code: code, data: @(d.input.slice(part)))
+
+proc deserialize*(d: var MsgReader; t: typedesc[Extension]): Extension {.raises: SerdeFailure.} =
+  let ext = d.extHeader()
+  if ext.code == -1: reject(wrongType, "use Timestamp for type -1")
+  result = d.extBody(ext.code, ext.size)
+proc deserialize*(d: var MsgReader; t: typedesc[Timestamp]): Timestamp {.raises: SerdeFailure.} =
+  let ext = d.extHeader()
+  if ext.code != -1: reject(wrongType, "expected timestamp")
+  result = d.timestampBody(ext.size)
+
+proc skipValue*(d: var MsgReader) {.raises: SerdeFailure.} =
+  ## Consume one complete value, including arbitrary map keys. No tree or copy.
+  case d.peekKind()
+  of mpNil, mpBool: inc d.pos
+  of mpSigned: discard d.readInt()
+  of mpUnsigned: discard d.readUInt()
+  of mpFloat32, mpFloat64: discard d.readFloat(float64)
+  of mpString: discard d.text()
+  of mpBinary: discard d.binary()
+  of mpExt:
+    let ext = d.extHeader()
+    if ext.code == -1: discard d.timestampBody(ext.size)
+    else: discard d.take(ext.size)
+  of mpArray:
+    let n = d.openSeq()
+    for i in 0 ..< n: d.skipValue()
+    d.closeSeq()
+  of mpMap:
+    let n = d.openMap()
+    for i in 0 ..< n:
+      d.skipValue()
+      d.skipValue()
+    d.closeMap()
+
+proc finishRead*(d: var MsgReader) {.raises: SerdeFailure.} =
+  if d.depth != 0: reject(invalidSyntax, "unfinished container")
+  if d.pos != d.input.len: reject(trailingData, "trailing MessagePack data")
+
+proc fromMsgPack*[T: Deserializable[MsgReader]](input: openArray[byte]; t: typedesc[T]): Result[T, SerdeError] {.untyped.} =
+  ## Decode one complete value. All returned strings and sequences are owned.
+  var d = reader(input)
+  result = decode(d, T)
+
+proc fromMsgPackBorrowed*[T: Deserializable[MsgReader]](input: openArray[byte]; t: typedesc[T]):
+    Result[Borrowed[T, byte], SerdeError] {.untyped.} =
+  ## Keep a single borrow of the input, even for nested text and binary fields.
+  var d = MsgReader(input: input, lend: true)
+  result = decodeBorrowed(input, d, T)

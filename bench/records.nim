@@ -1,0 +1,24 @@
+import sersir/derive
+import sersir_msgpack
+import measure
+
+serde:
+  type Packet[T, B] = object
+    id: int
+    label {.renamed("long_attribute_name").}: T
+    data: B
+
+const input = [0x83'u8, 162, 105,100, 7, 179, 108,111,110,103,95,97,116,116,114,105,98,117,116,101,95,110,97,109,101,
+  176, 97,98,99,100,101,102,103,104,105,106,107,108,109,110,111,112,
+  164, 100,97,116,97, 196,16, 0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15]
+proc owned(): int =
+  case fromMsgPack(input, Packet[string, seq[byte]])
+  of Ok(row): result = row.id + row.label.len + row.data.len
+  of Err(e): panic e.message
+proc borrowed(): int =
+  case fromMsgPackBorrowed(input, Packet[TextSpan, ByteSpan])
+  of Ok(doc): result = doc.value.id + doc[doc.value.label].len + doc[doc.value.data].len
+  of Err(e): panic e.message
+if owned() != 39 or borrowed() != 39: panic "incorrect input"
+measure("owned", 10000, owned)
+measure("borrowed", 10000, borrowed)

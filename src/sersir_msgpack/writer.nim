@@ -1,0 +1,166 @@
+## One-pass prefix writer. The schema provides exact counts.
+import std/unicode
+import sersir
+import sersir_msgpack/wire
+
+type MsgWriter* = object
+  buf: seq[byte]
+  depth: int
+  pendingSome: bool
+  case bound: bool
+  of true: input: openArray[byte]
+  else: discard
+
+proc writer*(): MsgWriter = MsgWriter(bound: false)
+
+proc word(s: var MsgWriter; n: uint64; width: int) =
+  var shift = (width - 1) * 8
+  while shift >= 0:
+    s.buf.add byte((n shr shift) and 255)
+    shift -= 8
+
+proc token(s: var MsgWriter; tag: byte) =
+  s.pendingSome = false
+  s.buf.add tag
+
+proc writeBool*(s: var MsgWriter; x: bool) = s.token(if x: 0xc3'u8 else: 0xc2'u8)
+proc writePresence*(s: var MsgWriter; present: bool) {.raises: SerdeFailure.} =
+  if present: s.pendingSome = true
+  elif s.pendingSome: reject(unsupportedValue, "some(nil) is ambiguous")
+  else: s.token(0xc0)
+
+proc writeUInt*(s: var MsgWriter; x: uint64) =
+  if x < 128: s.token(byte(x))
+  elif x <= 255:
+    s.token(0xcc)
+    s.buf.add byte(x)
+  elif x <= 65535:
+    s.token(0xcd)
+    s.word(x, 2)
+  elif x <= 0xffffffff'u64:
+    s.token(0xce)
+    s.word(x, 4)
+  else:
+    s.token(0xcf)
+    s.word(x, 8)
+
+proc writeInt*(s: var MsgWriter; x: int64) =
+  if x >= 0: s.writeUInt(uint64(x))
+  elif x >= -32: s.token(byte(x+256))
+  elif x >= -128:
+    s.token(0xd0)
+    s.buf.add byte(x+256)
+  elif x >= -32768:
+    s.token(0xd1)
+    s.word(cast[uint64](x), 2)
+  elif x >= -2147483648'i64:
+    s.token(0xd2)
+    s.word(cast[uint64](x), 4)
+  else:
+    s.token(0xd3)
+    s.word(cast[uint64](x), 8)
+
+proc writeFloat*[F: SomeFloat](s: var MsgWriter; x: F) {.untyped.} =
+  when F is float32:
+    s.token(0xca)
+    s.word(uint64(cast[uint32](x)), 4)
+  else:
+    s.token(0xcb)
+    s.word(cast[uint64](x), 8)
+
+proc size(s: var MsgWriter; n, tag8, tag16: int) {.raises: SerdeFailure.} =
+  if n < 0 or uint64(n) > 0xffffffff'u64: reject(outOfRange, "length outside uint32")
+  if tag8 != 0 and n < 256:
+    s.token(byte(tag8))
+    s.buf.add byte(n)
+  elif n <= 65535:
+    s.token(byte(tag16))
+    s.word(uint64(n), 2)
+  else:
+    s.token(byte(tag16+1))
+    s.word(uint64(n), 4)
+
+proc writeChars*(s: var MsgWriter; x: openArray[char]) {.raises: SerdeFailure.} =
+  if validateUtf8(x) != -1: reject(invalidValue, "invalid UTF-8")
+  if x.len < 32: s.token(byte(0xa0 + x.len))
+  else: s.size(x.len, 0xd9, 0xda)
+  for c in x: s.buf.add byte(c)
+
+proc writeString*(s: var MsgWriter; x: string) {.raises: SerdeFailure.} = s.writeChars(x)
+proc writeBytes*(s: var MsgWriter; x: openArray[byte]) {.raises: SerdeFailure.} =
+  s.size(x.len, 0xc4, 0xc5)
+  for b in x: s.buf.add b
+
+proc serialize*(s: var MsgWriter; x: ByteSpan) {.raises: SerdeFailure.} =
+  if not s.bound: reject(unsupportedValue, "ByteSpan requires a document")
+  if not x.fits(s.input.len): reject(invalidValue, "span outside document")
+  let input = s.input
+  s.writeBytes(input.slice(x))
+
+proc serialize*(s: var MsgWriter; x: TextSpan) {.raises: SerdeFailure.} =
+  if not s.bound: reject(unsupportedValue, "TextSpan requires a document")
+  if not x.fits(s.input.len): reject(invalidValue, "span outside document")
+  let input = s.input
+  s.writeChars(input.chars.slice(x))
+
+proc serialize*(s: var MsgWriter; x: Extension) {.raises: SerdeFailure.} =
+  if x.code == -1: reject(invalidValue, "use Timestamp for type -1")
+  case x.data.len
+  of 1: s.token(0xd4)
+  of 2: s.token(0xd5)
+  of 4: s.token(0xd6)
+  of 8: s.token(0xd7)
+  of 16: s.token(0xd8)
+  else: s.size(x.data.len, 0xc7, 0xc8)
+  s.buf.add cast[byte](x.code)
+  for b in x.data: s.buf.add b
+
+proc serialize*(s: var MsgWriter; x: Timestamp) {.raises: SerdeFailure.} =
+  checkNanos(x.nanoseconds)
+  if x.seconds >= 0 and x.seconds < (1'i64 shl 34):
+    if x.nanoseconds == 0 and x.seconds <= 0xffffffff'i64:
+      s.token(0xd6)
+      s.buf.add 255'u8
+      s.word(uint64(x.seconds), 4)
+    else:
+      s.token(0xd7)
+      s.buf.add 255'u8
+      s.word((uint64(x.nanoseconds) shl 34) or uint64(x.seconds), 8)
+  else:
+    s.token(0xc7)
+    s.buf.add 12'u8
+    s.buf.add 255'u8
+    s.word(uint64(x.nanoseconds), 4)
+    s.word(cast[uint64](x.seconds), 8)
+
+proc beginContainer(s: var MsgWriter; n, fixed, long: int) {.raises: SerdeFailure.} =
+  if s.depth >= MaxDepth: reject(outOfRange, "container depth exceeded")
+  inc s.depth
+  if n >= 0 and n < 16: s.token(byte(fixed+n))
+  else: s.size(n, 0, long)
+
+proc beginSeq*(s: var MsgWriter; count: int) {.raises: SerdeFailure.} = s.beginContainer(count, 0x90, 0xdc)
+proc writeElement*(s: var MsgWriter; index: int) = discard
+proc endSeq*(s: var MsgWriter) = dec s.depth
+proc beginMap*(s: var MsgWriter; count: int) {.raises: SerdeFailure.} = s.beginContainer(count, 0x80, 0xde)
+proc writeKey*(s: var MsgWriter; index: int) = discard
+proc writeValue*(s: var MsgWriter; index: int) = discard
+proc endMap*(s: var MsgWriter) = dec s.depth
+proc namedFields*(s: MsgWriter) = discard
+proc beginRecord*(s: var MsgWriter; count: int) {.raises: SerdeFailure.} = s.beginMap(count)
+proc writeField*(s: var MsgWriter; index: int; name: string) {.raises: SerdeFailure.} = s.writeString(name)
+proc endRecord*(s: var MsgWriter) = s.endMap()
+
+proc finishWrite*(s: var MsgWriter): seq[byte] {.raises: SerdeFailure.} =
+  if s.depth != 0 or s.pendingSome or s.buf.len == 0: reject(invalidValue, "incomplete message")
+  result = move(s.buf)
+
+proc toMsgPack*[T: Serializable[MsgWriter]](value: T): Result[seq[byte], SerdeError] {.untyped.} =
+  ## Encode one owned value. Return no partial output on failure.
+  var s = writer()
+  result = encode(s, value)
+
+proc toMsgPack*[T: Serializable[MsgWriter]](doc: Borrowed[T, byte]): Result[seq[byte], SerdeError] {.untyped.} =
+  ## Resolve binary and text spans relative to the original document.
+  var s = MsgWriter(bound: true, input: doc.source)
+  result = encode(s, doc.value)

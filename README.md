@@ -1,0 +1,105 @@
+# sersir_msgpack
+
+[MessagePack](https://github.com/msgpack/msgpack/blob/master/spec.md) for
+Sersir on **Nimony 0.6.5**. Decode typed values directly from `openArray[byte]`.
+No mandatory tree, plugin, I/O layer or dependency on another adapter.
+
+## Build
+
+Use a separate Sersir checkout with `MapSerializer` and `MapDeserializer`.
+`SERSIR` points at its root, not its `src` directory. From this checkout:
+
+```sh
+export SERSIR=../sersir NIMONY=../nimony/bin/nimony
+"$NIMONY" c -r --path:src --path:"$SERSIR/src" example.nim
+tests/check.sh
+bench/run.sh
+```
+
+## One model, two lifetimes
+
+```nim
+import std/assertions
+import sersir/derive
+import sersir_msgpack
+
+serde:
+  type Packet[T, B] = object
+    name: T
+    raw: B
+
+let packet = Packet[string, seq[byte]](name: "Ada", raw: @[0'u8, 255])
+case toMsgPack(packet)
+of Ok(bytes):
+  case fromMsgPack(bytes, Packet[string, seq[byte]])
+  of Ok(row): assert row.name == "Ada" and row.raw == packet.raw
+  of Err(e): assert false, e.message
+  case fromMsgPackBorrowed(bytes, Packet[TextSpan, ByteSpan])
+  of Ok(doc):
+    assert doc[doc.value.name] == "Ada"
+    assert doc[doc.value.raw] == [0'u8, 255]
+    discard toMsgPack(doc) # the document resolves both spans
+  of Err(e): assert false, e.message
+of Err(e): assert false, e.message
+```
+
+- `toMsgPack(x)` → `Result[seq[byte], SerdeError]`.
+- `fromMsgPack(bytes, T)` → `Result[T, SerdeError]`, independent of the input.
+- `fromMsgPackBorrowed(bytes, T)` → `Result[Borrowed[T, byte], SerdeError]`.
+  Mix owned and borrowed fields. Spans store ranges, not references. Keep the
+  input stable, the document by value and spans with their original document.
+  Resolve a span immediately before use. `toMsgPack(doc.value)` cannot resolve it.
+
+Borrowing is **experimental**. Do not retain slices in a `seq` or `ref`, or
+wrap a read-only accessor in a template. See Nimony [#3575](https://github.com/nim-lang/nimony/issues/3575)
+and [#3576](https://github.com/nim-lang/nimony/issues/3576). A `seq[TextSpan]`
+is fine: it holds offsets, not pointers. Containers can still allocate.
+
+## Choose a map representation
+
+```nim
+import std/[assertions, tables]
+import sersir/maps
+import sersir_msgpack
+
+# {-2: "z"}, not {"-2": "z"}
+let wire = [0x81'u8, 0xfe, 0xa1, 122]
+case fromMsgPack(wire, Table[int, string])
+of Ok(table): assert table.getOrDefault(-2, "") == "z"
+of Err(e): assert false, e.message
+```
+
+| Representation | Keys | Duplicates |
+|---|---|---|
+| Derived object | UTF-8 field names and accepted aliases | Reject repeated fields |
+| `Table[K,V]` via `sersir/maps` | Homogeneous, hashable `K` with a codec | Reject equal decoded keys |
+| `Value` via `sersir_msgpack/value` | Any value, including maps and arrays | Preserve order and duplicates |
+
+The optional `Value` tree owns its data. It is not imported by the typed API.
+
+```nim
+import std/assertions
+import sersir_msgpack
+import sersir_msgpack/value
+
+# Two entries with the same array key: [1] -> true, [1] -> nil.
+let wire = [0x82'u8, 0x91, 1, 0xc3, 0x91, 1, 0xc0]
+case fromMsgPack(wire, Value)
+of Ok(root):
+  case root
+  of MapValue(pairs): assert pairs.len == 2
+  else: assert false
+of Err(e): assert false, e.message
+```
+
+## Verify
+
+`tests/check.sh` runs `check`, both backends in debug and release, and compile-time
+borrow checks. The optional Python test needs `msgpack` (tested with 1.2.4):
+
+```sh
+python3 tests/interop.py
+```
+
+It compares independent binary fixtures and exchanges a typed record in both
+directions. See [wire rules, limits and measurements](docs/wire.md).
