@@ -27,8 +27,8 @@ fails([0xcd'u8, 1, 0], uint8, outOfRange)
 fails([0xcb'u8, 0x7f, 0xef, 255, 255, 255, 255, 255, 255], float32, outOfRange)
 fails([0xd4'u8, 0xff, 0], Value, invalidValue)
 fails([0xd7'u8, 0xff, 0xee, 0x6b, 0x28, 0, 0, 0, 0, 0], Timestamp, invalidValue)
-fails([0xd6'u8, 0xff, 0,0,0,1], Extension, wrongType)
-fails([0xd6'u8, 0, 0,0,0,1], Timestamp, wrongType)
+fails([0xd6'u8, 0xff, 0, 0, 0, 1], Extension, wrongType)
+fails([0xd6'u8, 0, 0, 0, 0, 1], Timestamp, wrongType)
 for lead in [0xc6'u8, 0xc9, 0xdb, 0xdd, 0xdf]:
   let huge = [lead, 0xff'u8, 255, 255, 255, 0]
   fails(huge, Value, invalidSyntax)
@@ -47,7 +47,7 @@ assert fromMsgPack(toMsgPack(high(uint64)).get(@[]), uint64).get(0'u64) == high(
 
 # Force every prefix to fail, including truncation after a complete child.
 let message = toMsgPack((@[0xc1'u8], @["α", "β"], 1.5, 1.25'f32, -32769, high(uint64),
-    Timestamp(seconds: -1), Extension(code: 0, data: @[1'u8,2,3]))).get(@[])
+    Timestamp(seconds: -1), Extension(code: 0, data: @[1'u8, 2, 3]))).get(@[])
 assert message.len > 0 and fromMsgPack(message, Value).isOk
 for i in 0 ..< message.len:
   let prefix = message.toOpenArray(0, i-1)
