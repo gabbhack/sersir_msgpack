@@ -68,3 +68,11 @@ assert fromMsgPack(extra, Open).get(default(Open)).x == 7
 let denied = fromMsgPack(extra, Strict).error(default(SerdeError))
 assert denied.kind == unknownField and denied.path == "/y"
 assert fromMsgPack([0x81'u8, 0xa1, 121, 0xa1, 255], Open).error(default(SerdeError)).kind == invalidSyntax
+
+# {"id": [1], "old": 2}: both spellings address one excluded field.
+type Excluded {.denyUnknownFields.} = object
+  id {.skipDeserializing, aliases("old").}: int
+deriveDeserialize(Excluded)
+let twice = [0x82'u8, 0xa2, 105, 100, 0x91, 1, 0xa3, 111, 108, 100, 2]
+let skipped = fromMsgPack(twice, Excluded).error(default(SerdeError))
+assert skipped.kind == duplicateField and skipped.path == "/old"
