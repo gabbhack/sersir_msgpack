@@ -1,4 +1,4 @@
-## Run from interop.py in a fresh directory, not as a library dependency.
+## Run in a fresh directory with tests/interop.sh (or the optional live reference).
 import std/[syncio, assertions, result]
 import sersir
 import sersir_msgpack

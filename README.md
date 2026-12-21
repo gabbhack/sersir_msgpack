@@ -12,7 +12,6 @@ Use a separate Sersir checkout with `MapSerializer` and `MapDeserializer`.
 ```sh
 export SERSIR=../sersir NIMONY=../nimony/bin/nimony
 "$NIMONY" c -r --path:src --path:"$SERSIR/src" example.nim
-python3 -m pip install msgpack==1.2.4
 "$SERSIR/tools/ci.sh" test .
 bench/run.sh
 ```
@@ -94,11 +93,6 @@ of Err(e): assert false, e.message
 ## Verify
 
 `tests/check.sh` runs `check`, both backends in debug and release, and compile-time
-borrow checks. The optional Python test needs `msgpack` (tested with 1.2.4):
-
-```sh
-python3 tests/interop.py
-```
-
-It compares independent binary fixtures and exchanges a typed record in both
-directions. See [wire rules, limits and measurements](docs/wire.md).
+borrow checks. It also runs `tests/interop.sh`, which replays 144 independent fixtures and a typed
+exchange on both backends using `xz` and `cmp`. No Python installation is
+required. See [wire rules, limits and measurements](docs/wire.md).

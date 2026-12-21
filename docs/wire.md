@@ -63,9 +63,11 @@ honor counts: the writer trusts their framing, not a second validation pass.
 
 - [Limits](../tests/tlimits.nim): every prefix of a mixed value, marker sweep,
   oversized lengths, depth, range, type and extension errors.
-- [Interop](../tests/interop.py): Python `msgpack` fixtures include both sides
+- [Interop](../tests/interop.sh): stored `msgpack` 1.2.4 bytes cover both sides
   of marker boundaries, maps and arrays of 65,536 entries, and all timestamp
   widths. A typed exchange also checks reversed field order and float widths.
+  Optional live check: `python3 tests/interop.py` with `msgpack==1.2.4`.
+  Use `--write-fixtures` to refresh the external reference files.
 - [Benchmark](../bench/records.nim): 65-byte record, integer, 16-byte text,
   16-byte binary, long key. Seven batches of 10,000 release reads. Median
   time; allocation count from the default atomic ARC allocator. Nimony 0.6.5

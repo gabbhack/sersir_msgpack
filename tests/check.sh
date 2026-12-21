@@ -74,3 +74,5 @@ proc parse(): openArray[char] =
   else: panic "invalid"
 discard parse()
 NIM
+
+if [ "${1:-}" != --check-only ]; then tests/interop.sh; fi
