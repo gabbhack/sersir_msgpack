@@ -41,7 +41,7 @@ assert badKey.kind == wrongType
 let bad = fromMsgPack([0x81'u8, 0xa1, 121, 0xa1, 255], Packet).error(default(SerdeError))
 assert bad.kind == invalidSyntax and bad.path == "/y"
 
-type Plain = object
+type Plain {.denyUnknownFields.} = object
   x: int
 deriveSerde(Plain)
 assert fromMsgPack(extra, Plain).error(default(SerdeError)).kind == unknownField
@@ -57,3 +57,14 @@ let boolKeys = [0x81'u8, 0xc3, 0x81, 0xa1, 120, 7]
 case fromMsgPack(boolKeys, Table[bool, Packet])
 of Ok(v): assert v.getOrDefault(true).x == 7 and toMsgPack(v).get(@[]) == @boolKeys
 of Err(e): assert false, e.message
+
+type
+  Open = object
+    x: int
+  Strict {.serde(denyUnknownFields).} = object
+    x: int
+deriveDeserialize(Open)
+assert fromMsgPack(extra, Open).get(default(Open)).x == 7
+let denied = fromMsgPack(extra, Strict).error(default(SerdeError))
+assert denied.kind == unknownField and denied.path == "/y"
+assert fromMsgPack([0x81'u8, 0xa1, 121, 0xa1, 255], Open).error(default(SerdeError)).kind == invalidSyntax
