@@ -20,4 +20,4 @@ proc borrowed(): int =
   of Err(e): panic e.message
 if owned() != 39 or borrowed() != 39: panic "incorrect input"
 measure("owned", 10000, owned)
-measure("borrowed", 10000, borrowed)
+measure("borrowed", 10000, borrowed, noAlloc = true)
