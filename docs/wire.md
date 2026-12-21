@@ -39,8 +39,8 @@ It preserves semantics, not arbitrary marker choices.
   prefix. The writer rejects lengths beyond `uint32`.
 - Up to 128 nested arrays/maps, including skipped values. This is not a total
   memory limit. Bound input externally, especially for owned trees.
-- `{.serde.}` skips unknown values without a tree. `deriveSerde` rejects
-  unknown fields by default. Generated known names match directly against input slices.
+- `{.serde.}` and `deriveSerde` skip unknown values without a tree unless
+  `denyUnknownFields` is set. Known names match directly against input slices.
   Errors use RFC 6901 escaping for field names and string keys, indices for
   arrays and `/i/key` or `/i/value` for other map entries.
 - A single immutable input backs text and byte spans. The only byte-to-char

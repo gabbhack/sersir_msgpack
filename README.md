@@ -1,7 +1,7 @@
 # sersir_msgpack
 
 [MessagePack](https://github.com/msgpack/msgpack/blob/master/spec.md) for
-Sersir on **Nimony 0.6.5**. Decode typed values directly from `openArray[byte]`.
+Sersir on **Nimony 0.6.5** (Sersir 0.2, protocol 1). Decode typed values directly from `openArray[byte]`.
 No mandatory tree, I/O layer or dependency on another adapter.
 
 ## Build
@@ -12,7 +12,8 @@ Use a separate Sersir checkout with `MapSerializer` and `MapDeserializer`.
 ```sh
 export SERSIR=../sersir NIMONY=../nimony/bin/nimony
 "$NIMONY" c -r --path:src --path:"$SERSIR/src" example.nim
-tests/check.sh
+python3 -m pip install msgpack==1.2.4
+"$SERSIR/tools/ci.sh" test .
 bench/run.sh
 ```
 
