@@ -13,6 +13,9 @@ type MsgWriter* = object
 
 proc writer*(): MsgWriter = MsgWriter(bound: false)
 
+# Keep the empty buffer and framing state in the same scope as writer().
+proc boundWriter(input: openArray[byte]): MsgWriter = MsgWriter(bound: true, input: input)
+
 proc word(s: var MsgWriter; n: uint64; width: int) =
   var shift = (width - 1) * 8
   while shift >= 0:
@@ -162,5 +165,5 @@ proc toMsgPack*[T: Serializable[MsgWriter]](value: T): Result[seq[byte], SerdeEr
 
 proc toMsgPack*[T: Serializable[MsgWriter]](doc: Borrowed[T, byte]): Result[seq[byte], SerdeError] {.untyped.} =
   ## Resolve binary and text spans relative to the original document.
-  var s = MsgWriter(bound: true, input: doc.source)
+  var s = boundWriter(doc.source)
   result = encode(s, doc.value)
