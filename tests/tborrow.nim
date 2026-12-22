@@ -1,4 +1,5 @@
-import std/[assertions, result]
+import checkcalls
+import std/assertions
 import sersir
 import sersir_msgpack
 
@@ -22,26 +23,26 @@ type
     id: int
 let framed = @[0'u8, 0x83, 161, 116, 161, 97, 161, 98, 196, 2, 0, 255, 162, 105, 100, 7, 0]
 let wire = framed.toOpenArray(1, framed.len-2)
-case fromMsgPack(wire, Capture)
-of Ok(v):
+try:
+  let v = fromMsgPack(wire, Capture)
   assert v.t == cast[uint](addr framed[5])
   assert v.b == cast[uint](addr framed[10])
   assert v.id == 7
-of Err(e): assert false, e.message
-let fail = fromMsgPack([0x81'u8, 161, 116, 160], Capture).error(default(SerdeError))
+except SerdeFailure as failure: panic diagnostic(failure).message
+let fail = rejected(fromMsgPack([0x81'u8, 161, 116, 160], Capture))
 assert fail.kind == invalidValue and fail.path == "/t"
-case fromMsgPackBorrowed(wire, Row[TextSpan, ByteSpan])
-of Ok(doc):
+try:
+  let doc = fromMsgPackBorrowed(wire, Row[TextSpan, ByteSpan])
   assert doc[doc.value.t] == "a" and doc[doc.value.b] == [0'u8, 255]
   assert doc.value.id == 7
-  assert toMsgPack(doc).get(@[]) == @wire
-  assert toMsgPack(doc.value).error(default(SerdeError)).kind == unsupportedValue
-of Err(e): assert false, e.message
-assert fromMsgPack(wire, Row[TextSpan, ByteSpan]).error(default(SerdeError)).kind == unsupportedValue
+  assert must(toMsgPack(doc)) == @wire
+  assert rejected(toMsgPack(doc.value)).kind == unsupportedValue
+except SerdeFailure as failure: panic diagnostic(failure).message
+assert rejected(fromMsgPack(wire, Row[TextSpan, ByteSpan])).kind == unsupportedValue
 let messages = @[0x92'u8, 0x92, 0xa0, 0xc4, 0, 0x92, 0xa1, 120, 0xc4, 1, 193]
-case fromMsgPackBorrowed(messages, seq[(TextSpan, ByteSpan)])
-of Ok(doc):
+try:
+  let doc = fromMsgPackBorrowed(messages, seq[(TextSpan, ByteSpan)])
   assert doc[doc.value[0][0]].len == 0 and doc[doc.value[0][1]].len == 0
   assert doc[doc.value[1][0]] == "x" and doc[doc.value[1][1]] == [193'u8]
-  assert toMsgPack(doc).get(@[]) == messages
-of Err(e): assert false, e.message
+  assert must(toMsgPack(doc)) == messages
+except SerdeFailure as failure: panic diagnostic(failure).message
