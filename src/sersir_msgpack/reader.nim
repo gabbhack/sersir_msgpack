@@ -239,14 +239,14 @@ proc finishRead*(d: var MsgReader) {.raises: SerdeFailure.} =
   if d.depth != 0: reject(invalidSyntax, "unfinished container")
   if d.pos != d.input.len: reject(trailingData, "trailing MessagePack data")
 
-proc fromMsgPack*[T: Deserializable[MsgReader]](input: openArray[byte]; t: typedesc[T]): Result[T,
-    SerdeError] {.untyped.} =
+proc fromMsgPack*[T: Deserializable[MsgReader]](input: openArray[byte]; t: typedesc[T]): T {.untyped,
+    raises: SerdeFailure.} =
   ## Decode one complete value. All returned strings and sequences are owned.
   var d = reader(input)
   result = decode(d, T)
 
-proc fromMsgPackBorrowed*[T: Deserializable[MsgReader]](input: openArray[byte]; t: typedesc[T]):
-    Result[Borrowed[T, byte], SerdeError] {.untyped.} =
+proc fromMsgPackBorrowed*[T: Deserializable[MsgReader]](input: openArray[byte]; t: typedesc[T]): Borrowed[T,
+    byte] {.untyped, raises: SerdeFailure.} =
   ## Keep a single borrow of the input, even for nested text and binary fields.
   # Construct in the adapter, not in the caller's default(T) scope.
   var d = reader(input)
