@@ -20,5 +20,5 @@ when declared(MsgReader) or declared(MsgWriter) or declared(serde) or declared(b
     declared(Value) or declared(checkNanos) or declared(matchField) or declared(ssWriteFlag):
   {.error: "unexpected export from sersir_msgpack".}
 
-when declared(Result) or declared(Ok) or declared(Err):
-  {.error: "unexpected result export".}
+when declared(closed) or declared(Result) or declared(Ok) or declared(Err):
+  {.error: "unexpected internal or result export".}
