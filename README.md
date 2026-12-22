@@ -11,7 +11,7 @@ No mandatory tree, I/O layer or dependency on another adapter.
 Message calls return values directly. Propagate `{.raises: SerdeFailure.}`
 or catch it and call `diagnostic(failure)` for an owned kind, message and path.
 Use the [pinned core](.github/workflows/ci.yml) and Nimony `e5cbbd77`.
-See the [migration guide](https://github.com/gabbhack/sersir/blob/0ebd5c2fc0f9e8f9c73e92cc9a928e0da95ff3a3/docs/migration.md).
+See the [migration guide](https://github.com/gabbhack/sersir/blob/e8dd359271d3c5cc43f3834b76c4061d27634f64/docs/migration.md).
 
 ## Build
 
