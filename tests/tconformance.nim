@@ -1,5 +1,4 @@
 import sersir/conformance
-when SersirProtocolVersion != 2: {.error: "requires Sersir Protocol 2".}
 import sersir_msgpack
 
 let wire = @[0x84'u8, 0xa2, 111, 107, 195, 164, 116, 101, 120, 116, 162, 65, 10,

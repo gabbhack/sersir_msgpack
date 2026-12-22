@@ -3,6 +3,7 @@ import std/unicode
 import sersir
 import sersir/keys
 import sersir_msgpack/wire
+include boundary
 
 type
   MsgReader* = object
@@ -243,7 +244,7 @@ proc fromMsgPack*[T: Deserializable[MsgReader]](input: openArray[byte]; t: typed
     raises: SerdeFailure.} =
   ## Decode one complete value. All returned strings and sequences are owned.
   var d = reader(input)
-  result = decode(d, T)
+  result = closed(decode[MsgReader, T])(d, T)
 
 proc fromMsgPackBorrowed*[T: Deserializable[MsgReader]](input: openArray[byte]; t: typedesc[T]): Borrowed[T,
     byte] {.untyped, raises: SerdeFailure.} =
@@ -251,4 +252,4 @@ proc fromMsgPackBorrowed*[T: Deserializable[MsgReader]](input: openArray[byte]; 
   # Construct in the adapter, not in the caller's default(T) scope.
   var d = reader(input)
   d.lend = true
-  result = decodeBorrowed(input, d, T)
+  result = closed(decodeBorrowed[byte, MsgReader, T])(input, d, T)
