@@ -248,5 +248,7 @@ proc fromMsgPack*[T: Deserializable[MsgReader]](input: openArray[byte]; t: typed
 proc fromMsgPackBorrowed*[T: Deserializable[MsgReader]](input: openArray[byte]; t: typedesc[T]):
     Result[Borrowed[T, byte], SerdeError] {.untyped.} =
   ## Keep a single borrow of the input, even for nested text and binary fields.
-  var d = MsgReader(input: input, lend: true)
+  # Construct in the adapter, not in the caller's default(T) scope.
+  var d = reader(input)
+  d.lend = true
   result = decodeBorrowed(input, d, T)
