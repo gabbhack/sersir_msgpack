@@ -1,5 +1,9 @@
 # sersir_msgpack
 
+> [!WARNING]
+> This is an experimental library for testing ideas in Nimony.
+> It is under active development and **not production-ready**.
+
 [MessagePack](https://github.com/msgpack/msgpack/blob/master/spec.md) for
 Sersir on **Nimony 0.6.5** (Sersir 0.2, protocol 1). Decode typed values directly from `openArray[byte]`.
 No mandatory tree, I/O layer or dependency on another adapter.
