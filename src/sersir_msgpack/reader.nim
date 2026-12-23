@@ -18,11 +18,14 @@ type
 
 func reader*(input: openArray[byte]): MsgReader = MsgReader(input: input, limits: DefaultDecodeLimits)
 
-proc reader*(input: openArray[byte]; limits: DecodeLimits): MsgReader {.raises: SerdeFailure.} =
-  ## Incremental reads share one budget across the whole input.
+proc initReader(d: out MsgReader; input: openArray[byte]; limits: DecodeLimits; lend: bool) {.raises: SerdeFailure.} =
   limits.checkLimits()
   if input.len > limits.maxInputBytes: reject(outOfRange, "input byte limit exceeded")
-  result = MsgReader(input: input, limits: limits)
+  d = MsgReader(input: input, limits: limits, lend: lend)
+
+proc reader*(input: openArray[byte]; limits: DecodeLimits): MsgReader {.raises: SerdeFailure.} =
+  ## Incremental reads share one budget across the whole input.
+  initReader(result, input, limits, false)
 
 func position*(d: MsgReader): int = d.pos
 
@@ -258,7 +261,8 @@ proc fromMsgPack*[T: Deserializable[MsgReader]](input: openArray[byte]; t: typed
     limits = DefaultDecodeLimits): T {.untyped,
     raises: SerdeFailure.} =
   ## Decode one complete value. All returned strings and sequences are owned.
-  var d = reader(input, limits)
+  var d: MsgReader
+  initReader(d, input, limits, false)
   result = closed(decode[MsgReader, T])(d, T)
 
 proc fromMsgPackBorrowed*[T: Deserializable[MsgReader]](input: openArray[byte]; t: typedesc[T];
@@ -266,6 +270,6 @@ proc fromMsgPackBorrowed*[T: Deserializable[MsgReader]](input: openArray[byte]; 
     byte] {.untyped, raises: SerdeFailure.} =
   ## Keep a single borrow of the input, even for nested text and binary fields.
   # Construct in the adapter, not in the caller's default(T) scope.
-  var d = reader(input, limits)
-  d.lend = true
+  var d: MsgReader
+  initReader(d, input, limits, true)
   result = closed(decodeBorrowed[byte, MsgReader, T])(input, d, T)
