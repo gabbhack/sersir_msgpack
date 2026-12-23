@@ -5,7 +5,7 @@
 > It is under active development and **not production-ready**.
 
 [MessagePack](https://github.com/msgpack/msgpack/blob/master/spec.md) for
-Sersir on **Nimony 0.6.5** (Sersir 0.4b, Protocol 2). Decode typed values directly from `openArray[byte]`.
+Sersir on **Nimony 0.6.5** (Sersir 0.4c, Protocol 2). Decode typed values directly from `openArray[byte]`.
 No mandatory tree, I/O layer or dependency on another adapter.
 
 Message calls return values directly. Propagate `{.raises: SerdeFailure.}`
@@ -62,6 +62,30 @@ Borrowing is **experimental**. Do not retain slices in a `seq` or `ref`, or
 wrap a read-only accessor in a template. See Nimony [#3575](https://github.com/nim-lang/nimony/issues/3575)
 and [#3576](https://github.com/nim-lang/nimony/issues/3576). A `seq[TextSpan]`
 is fine: it holds offsets, not pointers. Containers can still allocate.
+
+## Project a record
+
+The [core generator](https://github.com/gabbhack/sersir/blob/1ff8e976861456cf93f5abd020628ce30aa66cc2/docs/annotations.md#transparent-wrappers-and-flat-records)
+exposes `id` directly. Neither `header` nor `value` adds a key, path
+segment or level of nesting. Borrowed fields still point into the input.
+
+```nim
+import sersir, sersir_msgpack, std/assertions
+type
+  Id {.serde(transparent).} = object
+    value: int
+  Header = object
+    id: Id
+  Row {.serde.} = object
+    header {.flatten.}: Header
+let row = Row(header: Header(id: Id(value: 7)))
+try:
+  let wire = @[0x81'u8, 0xa2, 105, 100, 7]
+  assert toMsgPack(row) == wire
+  assert fromMsgPack(wire, Row).header.id.value == 7
+except SerdeFailure as failure:
+  panic diagnostic(failure).message
+```
 
 ## Choose a map representation
 
