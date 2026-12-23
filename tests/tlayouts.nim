@@ -43,3 +43,19 @@ fails(wire & @[0'u8], trailingData, "")
 for i in 0 ..< wire.len:
   let e = rejected(fromMsgPack(wire.toOpenArray(0, i - 1), Box[Row[string, seq[byte]]]))
   assert e.message.len != 0
+
+# A present option only peeks. Reject it before the same decoder runs again.
+type
+  Chain {.serde(transparent).} = ref object
+    next: Opt[Chain]
+  Parent {.serde.} = object
+    link: Box[Chain]
+  Indirect[T] {.transparent.} = ref object
+    next: Opt[Box[Indirect[T]]]
+deriveDeserialize(Indirect)
+assert must(fromMsgPack([0xc0'u8], Chain)).next.isNone
+assert rejected(fromMsgPack([1'u8], Chain)).kind == unsupportedValue
+let bad = rejected(fromMsgPack([0x81'u8, 164, 108, 105, 110, 107, 1], Parent))
+assert bad.kind == unsupportedValue and bad.path == "/link"
+assert rejected(fromMsgPack([1'u8], Indirect[int])).kind == unsupportedValue
+assert must(fromMsgPack([0xc0'u8], Indirect[int])).next.isNone
