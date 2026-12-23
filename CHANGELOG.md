@@ -6,6 +6,8 @@
 - Test recursive transparent options in owned and borrowed MessagePack.
   Accept null and reject a non-null token with `unsupportedValue`, even
   with unrelated `consumesPresence` overloads in scope.
+- Cover inherited recursive wrappers and flattened value records with
+  `ref object` bases.
 
 # 0.4b (unreleased) · Protocol 2
 

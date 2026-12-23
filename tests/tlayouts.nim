@@ -5,7 +5,7 @@ import sersir, sersir_msgpack, readerpolicy
 type
   Box[T] {.serdeOptions(transparent).} = object
     inner: T
-  Header = object of RootObj
+  Header = ref object of RootObj
     id {.aliases("x").}: Box[int]
   Data[T, B] = object of Header
     t: Box[T]
@@ -47,7 +47,8 @@ for i in 0 ..< wire.len:
 # The imported consumesPresence overload must not bypass the guard.
 # A present option only peeks, in both owned and borrowed mode.
 type
-  Chain {.serde(transparent).} = ref object
+  Base = ref object of RootObj
+  Chain {.serde(transparent).} = ref object of Base
     next: Opt[Chain]
   Parent {.serde.} = object
     link: Box[Chain]
