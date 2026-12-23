@@ -11,13 +11,15 @@ const input = [0x83'u8, 162, 105, 100, 7, 179, 108, 111, 110, 103, 95, 97, 116, 
   176, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112,
   164, 100, 97, 116, 97, 196, 16, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
 proc owned(): int =
-  case fromMsgPack(input, Packet[string, seq[byte]])
-  of Ok(row): result = row.id + row.label.len + row.data.len
-  of Err(e): panic e.message
+  try:
+    let row = fromMsgPack(input, Packet[string, seq[byte]])
+    result = row.id + row.label.len + row.data.len
+  except SerdeFailure as failure: panic diagnostic(failure).message
 proc borrowed(): int =
-  case fromMsgPackBorrowed(input, Packet[TextSpan, ByteSpan])
-  of Ok(doc): result = doc.value.id + doc[doc.value.label].len + doc[doc.value.data].len
-  of Err(e): panic e.message
+  try:
+    let doc = fromMsgPackBorrowed(input, Packet[TextSpan, ByteSpan])
+    result = doc.value.id + doc[doc.value.label].len + doc[doc.value.data].len
+  except SerdeFailure as failure: panic diagnostic(failure).message
 if owned() != 39 or borrowed() != 39: panic "incorrect input"
 measure("owned", 10000, owned)
 measure("borrowed", 10000, borrowed, noAlloc = true)

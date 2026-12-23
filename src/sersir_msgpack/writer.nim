@@ -2,6 +2,7 @@
 import std/unicode
 import sersir
 import sersir_msgpack/wire
+include boundary
 
 type MsgWriter* = object
   buf: seq[byte]
@@ -158,12 +159,12 @@ proc finishWrite*(s: var MsgWriter): seq[byte] {.raises: SerdeFailure.} =
   if s.depth != 0 or s.pendingSome or s.buf.len == 0: reject(invalidValue, "incomplete message")
   result = move(s.buf)
 
-proc toMsgPack*[T: Serializable[MsgWriter]](value: T): Result[seq[byte], SerdeError] {.untyped.} =
+proc toMsgPack*[T: Serializable[MsgWriter]](value: T): seq[byte] {.untyped, raises: SerdeFailure.} =
   ## Encode one owned value. Return no partial output on failure.
   var s = writer()
-  result = encode(s, value)
+  result = closed(encode[seq[byte], MsgWriter, T])(s, value)
 
-proc toMsgPack*[T: Serializable[MsgWriter]](doc: Borrowed[T, byte]): Result[seq[byte], SerdeError] {.untyped.} =
+proc toMsgPack*[T: Serializable[MsgWriter]](doc: Borrowed[T, byte]): seq[byte] {.untyped, raises: SerdeFailure.} =
   ## Resolve binary and text spans relative to the original document.
   var s = boundWriter(doc.source)
-  result = encode(s, doc.value)
+  result = closed(encode[seq[byte], MsgWriter, T])(s, doc.value)

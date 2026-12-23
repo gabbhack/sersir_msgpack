@@ -5,8 +5,17 @@
 > It is under active development and **not production-ready**.
 
 [MessagePack](https://github.com/msgpack/msgpack/blob/master/spec.md) for
-Sersir on **Nimony 0.6.5** (Sersir 0.2, protocol 1). Decode typed values directly from `openArray[byte]`.
+Sersir on **Nimony 0.6.5** (Sersir 0.4b, Protocol 2). Decode typed values directly from `openArray[byte]`.
 No mandatory tree, I/O layer or dependency on another adapter.
+
+Message calls return values directly. Propagate `{.raises: SerdeFailure.}`
+or catch it and call `diagnostic(failure)` for an owned kind, message and path.
+The adapter does not export the error kind names. For comparisons like
+`diagnostic(failure).kind == trailingData`, also `import sersir/protocol`
+(or `import sersir` for models). The adapter checks Protocol 2 at import.
+
+Use the [pinned core](.github/workflows/ci.yml) and Nimony `e5cbbd77`.
+See the [migration guide](https://github.com/gabbhack/sersir/blob/6e57d4108f51612e12eac086d483b261dfa27037/docs/migration.md).
 
 ## Build
 
@@ -31,23 +40,20 @@ type Packet[T, B] {.serde.} = object
   name: T
   raw: B
 let packet = Packet[string, seq[byte]](name: "Ada", raw: @[0'u8, 255])
-case toMsgPack(packet)
-of Ok(bytes):
-  case fromMsgPack(bytes, Packet[string, seq[byte]])
-  of Ok(row): assert row.name == "Ada" and row.raw == packet.raw
-  of Err(e): assert false, e.message
-  case fromMsgPackBorrowed(bytes, Packet[TextSpan, ByteSpan])
-  of Ok(doc):
-    assert doc[doc.value.name] == "Ada"
-    assert doc[doc.value.raw] == [0'u8, 255]
-    discard toMsgPack(doc) # the document resolves both spans
-  of Err(e): assert false, e.message
-of Err(e): assert false, e.message
+try:
+  let bytes = toMsgPack(packet)
+  let row = fromMsgPack(bytes, Packet[string, seq[byte]])
+  assert row.name == "Ada" and row.raw == packet.raw
+  let doc = fromMsgPackBorrowed(bytes, Packet[TextSpan, ByteSpan])
+  assert doc[doc.value.name] == "Ada"
+  assert doc[doc.value.raw] == [0'u8, 255]
+  discard toMsgPack(doc) # the document resolves both spans
+except SerdeFailure as e: panic diagnostic(e).message
 ```
 
-- `toMsgPack(x)` → `Result[seq[byte], SerdeError]`.
-- `fromMsgPack(bytes, T)` → `Result[T, SerdeError]`, independent of the input.
-- `fromMsgPackBorrowed(bytes, T)` → `Result[Borrowed[T, byte], SerdeError]`.
+- `toMsgPack(x)` → `seq[byte]`.
+- `fromMsgPack(bytes, T)` → `T`, independent of the input.
+- `fromMsgPackBorrowed(bytes, T)` → `Borrowed[T, byte]`.
   Mix owned and borrowed fields. Spans store ranges, not references. Keep the
   input stable, the document by value and spans with their original document.
   Resolve a span immediately before use. `toMsgPack(doc.value)` cannot resolve it.
@@ -66,9 +72,10 @@ import sersir_msgpack
 
 # {-2: "z"}, not {"-2": "z"}
 let wire = [0x81'u8, 0xfe, 0xa1, 122]
-case fromMsgPack(wire, Table[int, string])
-of Ok(table): assert table.getOrDefault(-2, "") == "z"
-of Err(e): assert false, e.message
+try:
+  let table = fromMsgPack(wire, Table[int, string])
+  assert table.getOrDefault(-2, "") == "z"
+except SerdeFailure as e: panic diagnostic(e).message
 ```
 
 | Representation | Keys | Duplicates |
@@ -86,12 +93,12 @@ import sersir_msgpack/value
 
 # Two entries with the same array key: [1] -> true, [1] -> nil.
 let wire = [0x82'u8, 0x91, 1, 0xc3, 0x91, 1, 0xc0]
-case fromMsgPack(wire, Value)
-of Ok(root):
+try:
+  let root = fromMsgPack(wire, Value)
   case root
   of MapValue(pairs): assert pairs.len == 2
   else: assert false
-of Err(e): assert false, e.message
+except SerdeFailure as e: panic diagnostic(e).message
 ```
 
 ## Verify
