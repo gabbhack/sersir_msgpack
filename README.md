@@ -1,29 +1,26 @@
 # sersir_msgpack
 
+**[1.0.0-rc](sersir_msgpack.nimble)** · [MIT](LICENSE)
+
 [MessagePack](https://github.com/msgpack/msgpack/blob/master/spec.md) for
 Sersir on **Nimony 0.6.5** (Protocol 2). Decode typed values directly from `openArray[byte]`.
 No mandatory tree, I/O layer or dependency on another adapter.
 
-Message calls return values directly. Propagate `{.raises: SerdeFailure.}`
-or catch it and call `diagnostic(failure)` for an owned kind, message and path.
-The adapter does not export the error kind names. For comparisons like
-`diagnostic(failure).kind == trailingData`, also `import sersir/protocol`
-(or `import sersir` for models). The adapter checks Protocol 2 at import.
+## Install
 
-Use the [pinned core](.github/workflows/ci.yml) and Nimony `e5cbbd77`.
-See the [migration guide](https://github.com/gabbhack/sersir/blob/7b59be1533e29b1740c90181151a47c4baa5b8dc/docs/migration.md).
-
-## Build
-
-Use a separate Sersir checkout with `MapSerializer` and `MapDeserializer`.
-`SERSIR` points at its root, not its `src` directory. From this checkout:
+With Nimony 0.6.5 (`e5cbbd77`), run in a new project directory:
 
 ```sh
-export SERSIR=../sersir NIMONY=../nimony/bin/nimony
-"$NIMONY" c -r --path:src --path:"$SERSIR/src" example.nim
-"$SERSIR/tools/ci.sh" test .
-bench/run.sh
+echo 'requires "https://github.com/gabbhack/sersir_msgpack"' >> app.nimble
+pnak fetch
 ```
+
+[Pnak](https://nimony.org/tools.html#pnak) fetches both `sersir_msgpack` and the
+[Sersir core](https://github.com/gabbhack/sersir) together. In an existing
+project, add the dependency to its `.nimble` file instead. Refresh an existing
+`pnak.nif` with `pnak pin` before `pnak fetch`.
+
+Save the first example as `example.nim` and run `nimony c -r example.nim`.
 
 ## One model, two lifetimes
 
@@ -58,6 +55,12 @@ Borrowing is **experimental**. Do not retain slices in a `seq` or `ref`, or
 wrap a read-only accessor in a template. See Nimony [#3575](https://github.com/nim-lang/nimony/issues/3575)
 and [#3576](https://github.com/nim-lang/nimony/issues/3576). A `seq[TextSpan]`
 is fine: it holds offsets, not pointers. Containers can still allocate.
+
+Message calls return values directly. Propagate `{.raises: SerdeFailure.}`
+or catch it and call `diagnostic(failure)` for an owned kind, message and path.
+The adapter does not export the error kind names. For comparisons like
+`diagnostic(failure).kind == trailingData`, also `import sersir/protocol`
+(or `import sersir` for models). The adapter checks Protocol 2 at import.
 
 ## Reuse output storage
 
@@ -163,6 +166,15 @@ except SerdeFailure as e: panic diagnostic(e).message
 ```
 
 ## Verify
+
+For development, check out the [pinned core](.github/workflows/ci.yml)
+beside this repository and run from the adapter root:
+
+```sh
+export SERSIR=../sersir NIMONY=../nimony/bin/nimony
+"$SERSIR/tools/ci.sh" test .
+"$SERSIR/tools/ci.sh" bench .
+```
 
 `tests/check.sh` runs `check`, both backends in debug and release, and compile-time
 borrow checks. It also runs `tests/interop.sh`, which replays 144 independent fixtures and a typed
