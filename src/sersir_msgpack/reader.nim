@@ -8,6 +8,7 @@ include boundary
 type
   MsgReader* = object
     input: openArray[byte]
+    limits: DecodeLimits
     pos, depth: int
     records: array[MaxDepth, int]
     lend: bool
@@ -15,7 +16,14 @@ type
     mpNil, mpBool, mpUnsigned, mpSigned, mpFloat32, mpFloat64,
     mpString, mpBinary, mpExt, mpArray, mpMap
 
-func reader*(input: openArray[byte]): MsgReader = MsgReader(input: input)
+func reader*(input: openArray[byte]): MsgReader = MsgReader(input: input, limits: DefaultDecodeLimits)
+
+proc reader*(input: openArray[byte]; limits: DecodeLimits): MsgReader {.raises: SerdeFailure.} =
+  ## Incremental reads share one budget across the whole input.
+  limits.checkLimits()
+  if input.len > limits.maxInputBytes: reject(outOfRange, "input byte limit exceeded")
+  result = MsgReader(input: input, limits: limits)
+
 func position*(d: MsgReader): int = d.pos
 
 proc peek(d: MsgReader): byte {.raises: SerdeFailure.} =
@@ -98,6 +106,7 @@ proc readFloat*[F: SomeFloat](d: var MsgReader; t: typedesc[F]): F {.untyped, ra
   else: reject(wrongType, "expected float")
 
 proc take(d: var MsgReader; n: int): ByteSpan {.raises: SerdeFailure.} =
+  if n > d.limits.maxBinaryBytes: reject(outOfRange, "binary byte limit exceeded")
   result = span(d.input, d.pos, n)
   d.pos += n
 
@@ -114,6 +123,7 @@ proc text(d: var MsgReader): TextSpan {.raises: SerdeFailure.} =
   of 0xa0..0xbf: n = int(m)-0xa0
   of 0xd9..0xdb: n = d.length(1 shl (int(m)-0xd9))
   else: reject(wrongType, "expected UTF-8 string")
+  if n > d.limits.maxStringBytes: reject(outOfRange, "string byte limit exceeded")
   let input = d.input.chars
   result = span(input, d.pos, n)
   if validateUtf8(input.slice(result)) != -1: reject(invalidSyntax, "invalid UTF-8")
@@ -144,15 +154,18 @@ proc applyChars*[R](d: var MsgReader;
   result = consume(d.input.chars.slice(part))
 
 proc container(d: var MsgReader; fixed, long, arity: int): int {.raises: SerdeFailure.} =
-  if d.depth >= MaxDepth: reject(outOfRange, "container depth exceeded")
+  if d.depth >= min(MaxDepth, d.limits.maxDepth): reject(outOfRange, "container depth exceeded")
   let m = int(d.tag())
   if m >= fixed and m < fixed+16: result = m-fixed
   elif m == long: result = d.length(2)
   elif m == long+1: result = d.length(4)
   elif arity == 1: reject(wrongType, "expected array")
   else: reject(wrongType, "expected map")
+  if result > d.limits.maxItems or result > d.limits.maxTotalItems:
+    reject(outOfRange, "container item limit exceeded")
   # At least one marker byte per child, even for nil and empty strings.
   if result > (d.input.len - d.pos) div arity: reject(invalidSyntax, "truncated container")
+  d.limits.maxTotalItems -= result
   inc d.depth
 
 proc openSeq*(d: var MsgReader): int {.raises: SerdeFailure.} = d.container(0x90, 0xdc, 1)
@@ -183,6 +196,7 @@ proc extHeader*(d: var MsgReader): tuple[code: int8; size: int] {.raises: SerdeF
   of 0xd4..0xd8: n = 1 shl (int(m)-0xd4)
   of 0xc7..0xc9: n = d.length(1 shl (int(m)-0xc7))
   else: reject(wrongType, "expected extension")
+  if n > d.limits.maxBinaryBytes: reject(outOfRange, "extension byte limit exceeded")
   let code = cast[int8](uint8(d.word(1)))
   if n > d.input.len-d.pos: reject(invalidSyntax, "truncated extension")
   result = (code: code, size: n)
@@ -240,16 +254,18 @@ proc finishRead*(d: var MsgReader) {.raises: SerdeFailure.} =
   if d.depth != 0: reject(invalidSyntax, "unfinished container")
   if d.pos != d.input.len: reject(trailingData, "trailing MessagePack data")
 
-proc fromMsgPack*[T: Deserializable[MsgReader]](input: openArray[byte]; t: typedesc[T]): T {.untyped,
+proc fromMsgPack*[T: Deserializable[MsgReader]](input: openArray[byte]; t: typedesc[T];
+    limits = DefaultDecodeLimits): T {.untyped,
     raises: SerdeFailure.} =
   ## Decode one complete value. All returned strings and sequences are owned.
-  var d = reader(input)
+  var d = reader(input, limits)
   result = closed(decode[MsgReader, T])(d, T)
 
-proc fromMsgPackBorrowed*[T: Deserializable[MsgReader]](input: openArray[byte]; t: typedesc[T]): Borrowed[T,
+proc fromMsgPackBorrowed*[T: Deserializable[MsgReader]](input: openArray[byte]; t: typedesc[T];
+    limits = DefaultDecodeLimits): Borrowed[T,
     byte] {.untyped, raises: SerdeFailure.} =
   ## Keep a single borrow of the input, even for nested text and binary fields.
   # Construct in the adapter, not in the caller's default(T) scope.
-  var d = reader(input)
+  var d = reader(input, limits)
   d.lend = true
   result = closed(decodeBorrowed[byte, MsgReader, T])(input, d, T)

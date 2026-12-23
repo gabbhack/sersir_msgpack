@@ -1,3 +1,11 @@
+# 0.5 (unreleased) · Decode limits
+
+- Accept `DecodeLimits` for typed, borrowed, incremental and tree reads.
+  Check container counts, total entries and byte lengths before allocation.
+  Skipping fields shares the same budget.
+- Use `sersir/binary` to resolve borrowed UTF-8 text. Update the core checkout
+  with this adapter. Protocol 2 and wire bytes are unchanged.
+
 # 0.4c (unreleased) · Record layouts
 
 - Verify core `transparent` and `flatten` with independent wire fixtures,
