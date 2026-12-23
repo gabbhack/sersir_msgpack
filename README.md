@@ -65,7 +65,7 @@ is fine: it holds offsets, not pointers. Containers can still allocate.
 
 ## Project a record
 
-The [core generator](https://github.com/gabbhack/sersir/blob/99be8e538c0bc51ea2e720221fd04123a6457cfd/docs/annotations.md#transparent-wrappers-and-flat-records)
+The [core generator](https://github.com/gabbhack/sersir/blob/5945c8bebcfdbfa3d8bc74b9c9b1541347be0172/docs/annotations.md#transparent-wrappers-and-flat-records)
 exposes `id` directly. Neither `header` nor `value` adds a key, path
 segment or level of nesting. Borrowed fields still point into the input.
 
