@@ -168,3 +168,20 @@ proc toMsgPack*[T: Serializable[MsgWriter]](doc: Borrowed[T, byte]): seq[byte] {
   ## Resolve binary and text spans relative to the original document.
   var s = boundWriter(doc.source)
   result = closed(encode[seq[byte], MsgWriter, T])(s, doc.value)
+
+proc reuse(s: var MsgWriter; output: var seq[byte]) =
+  output.setLen(0)
+  swap(s.buf, output)
+
+proc toMsgPackInto*[T: Serializable[MsgWriter]](output: var seq[byte]; value: T) {.untyped, raises: SerdeFailure.} =
+  ## Replace a separate output buffer. A failed write leaves it empty.
+  var s = writer()
+  s.reuse(output)
+  output = closed(encode[seq[byte], MsgWriter, T])(s, value)
+
+proc toMsgPackInto*[T: Serializable[MsgWriter]](output: var seq[byte]; doc: Borrowed[T, byte])
+    {.untyped, raises: SerdeFailure.} =
+  ## Resolve spans in the document and reuse a separate output buffer.
+  var s = boundWriter(doc.source)
+  s.reuse(output)
+  output = closed(encode[seq[byte], MsgWriter, T])(s, doc.value)
