@@ -1,3 +1,9 @@
+# 0.6 (unreleased) · Buffer reuse
+
+- Add `toMsgPackInto` for repeated writes to one buffer, including complete
+  borrowed documents. A failed write leaves the destination empty.
+- Initialize the message cursor in place after checking input limits.
+
 # 0.5 (unreleased) · Decode limits
 
 - Accept `DecodeLimits` for typed, borrowed, incremental and tree reads.

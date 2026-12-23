@@ -1,11 +1,7 @@
 # sersir_msgpack
 
-> [!WARNING]
-> This is an experimental library for testing ideas in Nimony.
-> It is under active development and **not production-ready**.
-
 [MessagePack](https://github.com/msgpack/msgpack/blob/master/spec.md) for
-Sersir on **Nimony 0.6.5** (Sersir 0.5, Protocol 2). Decode typed values directly from `openArray[byte]`.
+Sersir on **Nimony 0.6.5** (Protocol 2). Decode typed values directly from `openArray[byte]`.
 No mandatory tree, I/O layer or dependency on another adapter.
 
 Message calls return values directly. Propagate `{.raises: SerdeFailure.}`
@@ -15,7 +11,7 @@ The adapter does not export the error kind names. For comparisons like
 (or `import sersir` for models). The adapter checks Protocol 2 at import.
 
 Use the [pinned core](.github/workflows/ci.yml) and Nimony `e5cbbd77`.
-See the [migration guide](https://github.com/gabbhack/sersir/blob/6e57d4108f51612e12eac086d483b261dfa27037/docs/migration.md).
+See the [migration guide](https://github.com/gabbhack/sersir/blob/7b59be1533e29b1740c90181151a47c4baa5b8dc/docs/migration.md).
 
 ## Build
 
@@ -63,6 +59,25 @@ wrap a read-only accessor in a template. See Nimony [#3575](https://github.com/n
 and [#3576](https://github.com/nim-lang/nimony/issues/3576). A `seq[TextSpan]`
 is fine: it holds offsets, not pointers. Containers can still allocate.
 
+## Reuse output storage
+
+```nim
+import std/assertions
+import sersir_msgpack
+
+var output = newSeqOfCap[byte](128)
+try:
+  for n in 1..3:
+    toMsgPackInto(output, n)
+    assert output == toMsgPack(n)
+except SerdeFailure as failure: panic diagnostic(failure).message
+```
+
+`toMsgPackInto(output, value)` replaces the contents of a separate mutable
+buffer. Pass the whole document for borrowed input. Keep the output distinct
+from the model and its source. Consume each message before the next write.
+A `SerdeFailure` leaves the output empty and reusable. Capacity can change.
+
 ## Bound untrusted input
 
 Pass `limits` to `fromMsgPack`, `fromMsgPackBorrowed` or the incremental
@@ -87,7 +102,7 @@ gives `outOfRange`. Both errors use `SerdeFailure`.
 
 ## Project a record
 
-The [core generator](https://github.com/gabbhack/sersir/blob/1ff8e976861456cf93f5abd020628ce30aa66cc2/docs/annotations.md#transparent-wrappers-and-flat-records)
+The [core generator](https://github.com/gabbhack/sersir/blob/7b59be1533e29b1740c90181151a47c4baa5b8dc/docs/annotations.md#transparent-wrappers-and-flat-records)
 exposes `id` directly. Neither `header` nor `value` adds a key, path
 segment or level of nesting. Borrowed fields still point into the input.
 
