@@ -1,6 +1,6 @@
 ## Hand-written fixmap, fixstr, bin8 and integer bytes. No writer as oracle.
 import checkcalls, std/[assertions, opt]
-import sersir, sersir_msgpack
+import sersir, sersir_msgpack, readerpolicy
 
 type
   Box[T] {.serdeOptions(transparent).} = object
@@ -44,7 +44,8 @@ for i in 0 ..< wire.len:
   let e = rejected(fromMsgPack(wire.toOpenArray(0, i - 1), Box[Row[string, seq[byte]]]))
   assert e.message.len != 0
 
-# A present option only peeks. Reject it before the same decoder runs again.
+# The imported consumesPresence overload must not bypass the guard.
+# A present option only peeks, in both owned and borrowed mode.
 type
   Chain {.serde(transparent).} = ref object
     next: Opt[Chain]
@@ -55,6 +56,8 @@ type
 deriveDeserialize(Indirect)
 assert must(fromMsgPack([0xc0'u8], Chain)).next.isNone
 assert rejected(fromMsgPack([1'u8], Chain)).kind == unsupportedValue
+assert must(fromMsgPackBorrowed([0xc0'u8], Chain)).value.next.isNone
+assert rejected(fromMsgPackBorrowed([1'u8], Chain)).kind == unsupportedValue
 let bad = rejected(fromMsgPack([0x81'u8, 164, 108, 105, 110, 107, 1], Parent))
 assert bad.kind == unsupportedValue and bad.path == "/link"
 assert rejected(fromMsgPack([1'u8], Indirect[int])).kind == unsupportedValue
