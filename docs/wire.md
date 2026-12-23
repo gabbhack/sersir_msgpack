@@ -37,14 +37,21 @@ It preserves semantics, not arbitrary marker choices.
   remaining input before slicing or allocating. A container needs at least
   one marker per child (two per map pair). Never reserve from an unchecked
   prefix. The writer rejects lengths beyond `uint32`.
-- Up to 128 nested arrays/maps, including skipped values. This is not a total
-  memory limit. Bound input externally, especially for owned trees.
+- [Decode limits](../README.md#bound-untrusted-input) apply to all reads.
+  `maxDepth` counts open arrays and maps up to a hard ceiling of 128.
+  `maxItems` caps each container and `maxTotalItems` caps the sum of their
+  counts. Each element or map pair (including record fields) costs one item.
+  Nested containers inside keys and skipped values also spend this budget.
+  `maxStringBytes` counts UTF-8 bytes per string, including keys.
+  `maxBinaryBytes` covers each bin or ext payload, including timestamps.
+  `maxInputBytes` covers the entire supplied slice, including prefixes.
+  The resulting heap size depends on the model, codecs and allocator.
 - `{.serde.}` and `deriveSerde` skip unknown values without a tree unless
   `denyUnknownFields` is set. Known names match directly against input slices.
   Errors use RFC 6901 escaping for field names and string keys, indices for
   arrays and `/i/key` or `/i/value` for other map entries.
-- A single immutable input backs text and byte spans. The only byte-to-char
-  reinterpretation lives in [wire.nim](../src/sersir_msgpack/wire.nim).
+- A single immutable input backs text and byte spans. [wire.nim](../src/sersir_msgpack/wire.nim)
+  re-exports the shared byte-to-char view from `sersir/binary`.
   The cursor never owns a field's lifetime. Owned `string` and `seq[byte]`
   fields copy their payloads. Escaping is not part of this format.
 
@@ -52,7 +59,8 @@ It preserves semantics, not arbitrary marker choices.
 
 Import `sersir`, `sersir/series` and `sersir_msgpack/[reader, writer]`.
 `reader(bytes)` exposes `peekKind()`, `position`, `skipValue()` and ordinary
-`deserialize` operations. Read successive values before `finishRead()` to
+`deserialize` operations. `reader(bytes, limits)` validates the policy and
+slice length immediately. Successive values share the budget. Read before `finishRead()` to
 parse a concatenated buffer. `readSeries` consumes array items one at a time;
 `writeSeries` requires a count before producing the first item. This is an
 **in-memory** adapter, not refillable stream I/O. See [tests](../tests/tseries.nim).
