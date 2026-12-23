@@ -20,6 +20,21 @@ proc borrowed(): int =
     let doc = fromMsgPackBorrowed(input, Packet[TextSpan, ByteSpan])
     result = doc.value.id + doc[doc.value.label].len + doc[doc.value.data].len
   except SerdeFailure as failure: panic diagnostic(failure).message
+let sample = try: fromMsgPack(input, Packet[string, seq[byte]])
+  except SerdeFailure as failure: panic diagnostic(failure).message
+var output {.threadvar.}: seq[byte]
+proc write(): int =
+  try:
+    result = toMsgPack(sample).len
+  except SerdeFailure as failure: panic diagnostic(failure).message
+proc writeReused(): int =
+  try:
+    toMsgPackInto(output, sample)
+    result = output.len
+  except SerdeFailure as failure: panic diagnostic(failure).message
 if owned() != 39 or borrowed() != 39: panic "incorrect input"
+if write() != writeReused() or output != input: panic "incorrect output"
 measure("owned", 10000, owned)
 measure("borrowed", 10000, borrowed, noAlloc = true)
+measure("write", 10000, write)
+measure("write-reused", 10000, writeReused, noAlloc = true)
