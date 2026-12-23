@@ -5,7 +5,7 @@
 > It is under active development and **not production-ready**.
 
 [MessagePack](https://github.com/msgpack/msgpack/blob/master/spec.md) for
-Sersir on **Nimony 0.6.5** (Sersir 0.4c, Protocol 2). Decode typed values directly from `openArray[byte]`.
+Sersir on **Nimony 0.6.5** (Sersir 0.5, Protocol 2). Decode typed values directly from `openArray[byte]`.
 No mandatory tree, I/O layer or dependency on another adapter.
 
 Message calls return values directly. Propagate `{.raises: SerdeFailure.}`
@@ -62,6 +62,28 @@ Borrowing is **experimental**. Do not retain slices in a `seq` or `ref`, or
 wrap a read-only accessor in a template. See Nimony [#3575](https://github.com/nim-lang/nimony/issues/3575)
 and [#3576](https://github.com/nim-lang/nimony/issues/3576). A `seq[TextSpan]`
 is fine: it holds offsets, not pointers. Containers can still allocate.
+
+## Bound untrusted input
+
+Pass `limits` to `fromMsgPack`, `fromMsgPackBorrowed` or the incremental
+`reader`. The same checks cover [skipped fields and owned trees](docs/wire.md#traversal-and-errors).
+
+```nim
+import std/assertions
+import sersir_msgpack
+
+let policy = DecodeLimits(maxDepth: 8, maxItems: 100, maxTotalItems: 500,
+    maxStringBytes: 256, maxBinaryBytes: 4096, maxInputBytes: 16384)
+try:
+  let names = fromMsgPack([0x91'u8, 0xa2, 72, 105], seq[string], limits = policy)
+  assert names == @["Hi"]
+except SerdeFailure as failure: panic diagnostic(failure).message
+```
+
+By default only depth is bounded (128 containers). Set finite sizes and
+counts for your workload. Each limit is inclusive and zero allows none
+of that resource. A negative limit gives `invalidValue`. Exceeding a limit
+gives `outOfRange`. Both errors use `SerdeFailure`.
 
 ## Project a record
 
