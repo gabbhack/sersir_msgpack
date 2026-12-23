@@ -2,7 +2,7 @@
 
 - **Breaking:** `fromMsgPack`, `fromMsgPackBorrowed` and both `toMsgPack` overloads return values directly and raise `SerdeFailure`.
   No `Result`, `Ok` or `Err` exports. Use `diagnostic(failure)` for an owned
-  error. See the [migration guide](https://github.com/gabbhack/sersir/blob/04bd9c8718e2cd415cfd23434e9f70331131fe33/docs/migration.md).
+  error. See the [migration guide](https://github.com/gabbhack/sersir/blob/6e57d4108f51612e12eac086d483b261dfa27037/docs/migration.md).
 - Require Protocol 2 at import. Model overloads cannot replace complete
   message calls. Custom codecs still work.
 - Upgrade with the [pinned core](.github/workflows/ci.yml). Wire format,
