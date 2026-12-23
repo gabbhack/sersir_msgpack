@@ -1,3 +1,13 @@
+# 0.4b (unreleased) · Protocol 2
+
+- **Breaking:** `fromMsgPack`, `fromMsgPackBorrowed` and both `toMsgPack` overloads return values directly and raise `SerdeFailure`.
+  No `Result`, `Ok` or `Err` exports. Use `diagnostic(failure)` for an owned
+  error. See the [migration guide](https://github.com/gabbhack/sersir/blob/9214dbf45ea8f2fdb272ba9d72862b64b3b7663e/docs/migration.md).
+- Require Protocol 2 at import. Model overloads cannot replace complete
+  message calls. Custom codecs still work.
+- Upgrade with the [pinned core](.github/workflows/ci.yml). Wire format,
+  storage and borrowing rules are unchanged.
+
 # 0.2 (unreleased)
 
 - Use Sersir 0.2, protocol 1. No changes to MessagePack wire encodings or ownership.

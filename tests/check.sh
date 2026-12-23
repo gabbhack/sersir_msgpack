@@ -31,48 +31,51 @@ reject() {
 }
 reject escapeDocument "borrow of 'input' escapes the proc" <<'NIM'
 import sersir_msgpack
-proc parse(): Result[Borrowed[TextSpan, byte], SerdeError] =
+proc parse(): Borrowed[TextSpan, byte] {.raises: SerdeFailure.} =
   var input = @[0xa1'u8, 120]
   result = fromMsgPackBorrowed(input, TextSpan)
-discard parse()
+try: discard parse()
+except SerdeFailure: discard
 NIM
 reject changeInput "'input' is borrowed and cannot be mutated" <<'NIM'
 import sersir_msgpack
 proc change() =
   var input = @[0xc4'u8, 1, 120]
-  case fromMsgPackBorrowed(input, ByteSpan)
-  of Ok(doc):
+  try:
+    let doc = fromMsgPackBorrowed(input, ByteSpan)
     input.add 0'u8
     discard doc[doc.value]
-  else: discard
+  except SerdeFailure: discard
 change()
 NIM
 reject changeText 'cannot mutate text' <<'NIM'
 import sersir_msgpack
 let input = [0xa1'u8, 120]
-case fromMsgPackBorrowed(input, TextSpan)
-of Ok(doc):
+try:
+  let doc = fromMsgPackBorrowed(input, TextSpan)
   var text = doc[doc.value]
   text[0] = 'a'
-else: discard
+except SerdeFailure: discard
 NIM
 reject changeBytes 'cannot mutate data' <<'NIM'
 import sersir_msgpack
 let input = [0xc4'u8, 1, 120]
-case fromMsgPackBorrowed(input, ByteSpan)
-of Ok(doc):
+try:
+  let doc = fromMsgPackBorrowed(input, ByteSpan)
   var data = doc[doc.value]
   data[0] = 9
-else: discard
+except SerdeFailure: discard
 NIM
-reject escapeText "borrow of 'doc' escapes its scope" <<'NIM'
+reject escapeText "borrow of 'doc' escapes the proc" <<'NIM'
 import sersir_msgpack
 proc parse(): openArray[char] =
   let input = [0xa1'u8, 120]
-  case fromMsgPackBorrowed(input, TextSpan)
-  of Ok(doc): result = doc[doc.value]
-  else: panic "invalid"
-discard parse()
+  try:
+    let doc = fromMsgPackBorrowed(input, TextSpan)
+    result = doc[doc.value]
+  except SerdeFailure: panic "invalid"
+try: discard parse()
+except SerdeFailure: discard
 NIM
 
 if [ "${1:-}" != --check-only ]; then tests/interop.sh; fi
