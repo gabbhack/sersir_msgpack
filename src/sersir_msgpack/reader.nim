@@ -1,5 +1,4 @@
 ## Checked reader over a stable byte slice. No input-sized scratch buffer.
-import std/unicode
 import sersir
 import sersir/keys
 import sersir_msgpack/wire
@@ -140,10 +139,7 @@ proc text(d: var MsgReader): TextSpan {.raises: SerdeFailure.} =
   of 0xd9..0xdb: n = d.length(1 shl (int(m)-0xd9))
   else: reject(wrongType, "expected UTF-8 string")
   if n > d.limits.maxStringBytes: reject(outOfRange, "string byte limit exceeded")
-  let input = d.input.chars
-  result = span(input, d.pos, n)
-  if validateUtf8(input.slice(result)) != -1: reject(invalidSyntax, "invalid UTF-8")
-  d.pos += n
+  result = takeUtf8(d.input, d.pos, n)
 
 proc readByteSpan*(d: var MsgReader): ByteSpan {.raises: SerdeFailure.} =
   if not d.lend: reject(unsupportedValue, "ByteSpan requires fromMsgPackBorrowed")
