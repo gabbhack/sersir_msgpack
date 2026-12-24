@@ -16,28 +16,28 @@ type MsgWriter* = object
 proc `=copy`(dest: var MsgWriter; src: MsgWriter) {.error.}
 proc `=dup`(src: MsgWriter): MsgWriter {.error.}
 
-proc writer*(): MsgWriter = MsgWriter(bound: false)
+func writer*(): MsgWriter = MsgWriter(bound: false)
 
 # Keep the empty buffer and framing state in the same scope as writer().
-proc boundWriter(input: openArray[byte]): MsgWriter = MsgWriter(bound: true, input: input)
+func boundWriter(input: openArray[byte]): MsgWriter = MsgWriter(bound: true, input: input)
 
-proc word(s: var MsgWriter; n: uint64; width: int) =
+func word(s: var MsgWriter; n: uint64; width: int) =
   var shift = (width - 1) * 8
   while shift >= 0:
     s.buf.add byte((n shr shift) and 255)
     shift -= 8
 
-proc token(s: var MsgWriter; tag: byte) =
+func token(s: var MsgWriter; tag: byte) =
   s.pendingSome = false
   s.buf.add tag
 
-proc writeBool*(s: var MsgWriter; x: bool) = s.token(if x: 0xc3'u8 else: 0xc2'u8)
-proc writePresence*(s: var MsgWriter; present: bool) {.raises: SerdeFailure.} =
+func writeBool*(s: var MsgWriter; x: bool) = s.token(if x: 0xc3'u8 else: 0xc2'u8)
+func writePresence*(s: var MsgWriter; present: bool) {.raises: SerdeFailure.} =
   if present: s.pendingSome = true
   elif s.pendingSome: reject(unsupportedValue, "some(nil) is ambiguous")
   else: s.token(0xc0)
 
-proc writeUInt*(s: var MsgWriter; x: uint64) =
+func writeUInt*(s: var MsgWriter; x: uint64) =
   if x < 128: s.token(byte(x))
   elif x <= 255:
     s.token(0xcc)
@@ -57,7 +57,7 @@ proc writeUInt*(s: var MsgWriter; x: uint64) =
 func bits(x: int64): uint64 {.inline.} =
   if x < 0: not uint64(not x) else: uint64(x)
 
-proc writeInt*(s: var MsgWriter; x: int64) =
+func writeInt*(s: var MsgWriter; x: int64) =
   if x >= 0: s.writeUInt(uint64(x))
   elif x >= -32: s.token(byte(x+256))
   elif x >= -128:
@@ -73,7 +73,7 @@ proc writeInt*(s: var MsgWriter; x: int64) =
     s.token(0xd3)
     s.word(bits(x), 8)
 
-proc writeFloat*[F: SomeFloat](s: var MsgWriter; x: F) =
+func writeFloat*[F: SomeFloat](s: var MsgWriter; x: F) =
   when F is float32:
     s.token(0xca)
     s.word(uint64(floatBits(float32(x))), 4)
@@ -81,7 +81,7 @@ proc writeFloat*[F: SomeFloat](s: var MsgWriter; x: F) =
     s.token(0xcb)
     s.word(floatBits(float64(x)), 8)
 
-proc size(s: var MsgWriter; n, tag8, tag16: int) {.raises: SerdeFailure.} =
+func size(s: var MsgWriter; n, tag8, tag16: int) {.raises: SerdeFailure.} =
   if n < 0 or uint64(n) > 0xffffffff'u64: reject(outOfRange, "length outside uint32")
   if tag8 != 0 and n < 256:
     s.token(byte(tag8))
@@ -93,14 +93,14 @@ proc size(s: var MsgWriter; n, tag8, tag16: int) {.raises: SerdeFailure.} =
     s.token(byte(tag16+1))
     s.word(uint64(n), 4)
 
-proc writeChars*(s: var MsgWriter; x: openArray[char]) {.raises: SerdeFailure.} =
+func writeChars*(s: var MsgWriter; x: openArray[char]) {.raises: SerdeFailure.} =
   if validateUtf8(x) != -1: reject(invalidValue, "invalid UTF-8")
   if x.len < 32: s.token(byte(0xa0 + x.len))
   else: s.size(x.len, 0xd9, 0xda)
   for c in x: s.buf.add byte(c)
 
-proc writeString*(s: var MsgWriter; x: string) {.raises: SerdeFailure.} = s.writeChars(x)
-proc writeBytes*(s: var MsgWriter; x: openArray[byte]) {.raises: SerdeFailure.} =
+func writeString*(s: var MsgWriter; x: string) {.raises: SerdeFailure.} = s.writeChars(x)
+func writeBytes*(s: var MsgWriter; x: openArray[byte]) {.raises: SerdeFailure.} =
   s.size(x.len, 0xc4, 0xc5)
   for b in x: s.buf.add b
 
@@ -116,7 +116,7 @@ proc serialize*(s: var MsgWriter; x: TextSpan) {.raises: SerdeFailure.} =
   let input = s.input
   s.writeChars(input.chars.slice(x))
 
-proc serialize*(s: var MsgWriter; x: Extension) {.raises: SerdeFailure.} =
+func serialize*(s: var MsgWriter; x: Extension) {.raises: SerdeFailure.} =
   if x.code == -1: reject(invalidValue, "use Timestamp for type -1")
   case x.data.len
   of 1: s.token(0xd4)
@@ -128,7 +128,7 @@ proc serialize*(s: var MsgWriter; x: Extension) {.raises: SerdeFailure.} =
   s.buf.add byte(bits(int64(x.code)) and 255)
   for b in x.data: s.buf.add b
 
-proc serialize*(s: var MsgWriter; x: Timestamp) {.raises: SerdeFailure.} =
+func serialize*(s: var MsgWriter; x: Timestamp) {.raises: SerdeFailure.} =
   checkNanos(x.nanoseconds)
   if x.seconds >= 0 and x.seconds < (1'i64 shl 34):
     if x.nanoseconds == 0 and x.seconds <= 0xffffffff'i64:
@@ -146,25 +146,25 @@ proc serialize*(s: var MsgWriter; x: Timestamp) {.raises: SerdeFailure.} =
     s.word(uint64(x.nanoseconds), 4)
     s.word(bits(x.seconds), 8)
 
-proc beginContainer(s: var MsgWriter; n, fixed, long: int) {.raises: SerdeFailure.} =
+func beginContainer(s: var MsgWriter; n, fixed, long: int) {.raises: SerdeFailure.} =
   if s.depth >= MaxDepth: reject(outOfRange, "container depth exceeded")
   inc s.depth
   if n >= 0 and n < 16: s.token(byte(fixed+n))
   else: s.size(n, 0, long)
 
-proc beginSeq*(s: var MsgWriter; count: int) {.raises: SerdeFailure.} = s.beginContainer(count, 0x90, 0xdc)
-proc writeElement*(s: var MsgWriter; index: int) = discard
-proc endSeq*(s: var MsgWriter) = dec s.depth
-proc beginMap*(s: var MsgWriter; count: int) {.raises: SerdeFailure.} = s.beginContainer(count, 0x80, 0xde)
-proc writeKey*(s: var MsgWriter; index: int) = discard
-proc writeValue*(s: var MsgWriter; index: int) = discard
-proc endMap*(s: var MsgWriter) = dec s.depth
-proc namedFields*(s: MsgWriter) = discard
-proc beginRecord*(s: var MsgWriter; count: int) {.raises: SerdeFailure.} = s.beginMap(count)
-proc writeField*(s: var MsgWriter; index: int; name: string) {.raises: SerdeFailure.} = s.writeString(name)
-proc endRecord*(s: var MsgWriter) = s.endMap()
+func beginSeq*(s: var MsgWriter; count: int) {.raises: SerdeFailure.} = s.beginContainer(count, 0x90, 0xdc)
+func writeElement*(s: var MsgWriter; index: int) = discard
+func endSeq*(s: var MsgWriter) = dec s.depth
+func beginMap*(s: var MsgWriter; count: int) {.raises: SerdeFailure.} = s.beginContainer(count, 0x80, 0xde)
+func writeKey*(s: var MsgWriter; index: int) = discard
+func writeValue*(s: var MsgWriter; index: int) = discard
+func endMap*(s: var MsgWriter) = dec s.depth
+func namedFields*(s: MsgWriter) = discard
+func beginRecord*(s: var MsgWriter; count: int) {.raises: SerdeFailure.} = s.beginMap(count)
+func writeField*(s: var MsgWriter; index: int; name: string) {.raises: SerdeFailure.} = s.writeString(name)
+func endRecord*(s: var MsgWriter) = s.endMap()
 
-proc finishWrite*(s: var MsgWriter): seq[byte] {.raises: SerdeFailure.} =
+func finishWrite*(s: var MsgWriter): seq[byte] {.raises: SerdeFailure.} =
   if s.depth != 0 or s.pendingSome or s.buf.len == 0: reject(invalidValue, "incomplete message")
   result = move(s.buf)
 
@@ -180,7 +180,7 @@ proc toMsgPack*[T: Serializable[MsgWriter]](doc: Borrowed[T, byte]): seq[byte] {
   serialize(s, doc.value)
   result = s.finishWrite()
 
-proc reuse(s: var MsgWriter; output: var seq[byte]) =
+func reuse(s: var MsgWriter; output: var seq[byte]) =
   output.setLen(0)
   swap(s.buf, output)
 
