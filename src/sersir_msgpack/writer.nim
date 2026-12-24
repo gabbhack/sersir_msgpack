@@ -1,4 +1,5 @@
 ## One-pass prefix writer. The schema provides exact counts.
+{.feature: "staticContracts".}
 import std/unicode
 import sersir
 import sersir_msgpack/wire
