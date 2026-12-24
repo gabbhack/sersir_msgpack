@@ -96,7 +96,7 @@ proc integer(d: var MsgReader; signed: bool): uint64 {.raises: SerdeFailure.} =
 proc readUInt*(d: var MsgReader): uint64 {.raises: SerdeFailure.} = d.integer(false)
 proc readInt*(d: var MsgReader): int64 {.raises: SerdeFailure.} = cast[int64](d.integer(true))
 
-proc readFloat*[F: SomeFloat](d: var MsgReader; t: typedesc[F]): F {.untyped, raises: SerdeFailure.} =
+proc readFloat*[F: SomeFloat](d: var MsgReader; t: typedesc[F]): F {.raises: SerdeFailure.} =
   case d.tag()
   of 0xca: result = F(cast[float32](uint32(d.word(4))))
   of 0xcb:
@@ -258,18 +258,21 @@ proc finishRead*(d: var MsgReader) {.raises: SerdeFailure.} =
   if d.pos != d.input.len: reject(trailingData, "trailing MessagePack data")
 
 proc fromMsgPack*[T: Deserializable[MsgReader]](input: openArray[byte]; t: typedesc[T];
-    limits = DefaultDecodeLimits): T {.untyped,
-    raises: SerdeFailure.} =
+    limits = DefaultDecodeLimits): T {.raises: SerdeFailure.} =
   ## Decode one complete value. All returned strings and sequences are owned.
   var d: MsgReader
   initReader(d, input, limits, false)
-  result = closed(decode[MsgReader, T])(d, T)
+  let value = deserialize(d, T)
+  d.finishRead()
+  result = value
 
 proc fromMsgPackBorrowed*[T: Deserializable[MsgReader]](input: openArray[byte]; t: typedesc[T];
     limits = DefaultDecodeLimits): Borrowed[T,
-    byte] {.untyped, raises: SerdeFailure.} =
+    byte] {.raises: SerdeFailure.} =
   ## Keep a single borrow of the input, even for nested text and binary fields.
   # Construct in the adapter, not in the caller's default(T) scope.
   var d: MsgReader
   initReader(d, input, limits, true)
-  result = closed(decodeBorrowed[byte, MsgReader, T])(input, d, T)
+  let value = deserialize(d, T)
+  d.finishRead()
+  result = borrowed(input, value)
