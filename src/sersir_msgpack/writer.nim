@@ -20,7 +20,7 @@ proc `=dup`(src: MsgWriter): MsgWriter {.error.}
 func writer*(): MsgWriter = MsgWriter(bound: false)
 
 # Keep the empty buffer and framing state in the same scope as writer().
-func boundWriter(input: openArray[byte]): MsgWriter = MsgWriter(bound: true, input: input)
+template boundWriter(source: openArray[byte]): MsgWriter = MsgWriter(bound: true, input: source)
 
 func word(s: var MsgWriter; n: uint64; width: int) =
   var shift = (width - 1) * 8
