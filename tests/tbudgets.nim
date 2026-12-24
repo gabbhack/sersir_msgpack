@@ -24,6 +24,13 @@ limited(fromMsgPack(wire, Row, DecodeLimits(maxStringBytes: 0)))
 limited(fromMsgPack(wire, Value, DecodeLimits(maxBinaryBytes: 1)), "/1/value/0")
 assert rejected(fromMsgPack([0'u8], int, DecodeLimits(maxItems: -1))).kind == invalidValue
 
+# The one-shot cursors check the entire input before decoding the first marker.
+let reserved = [0xc1'u8]
+let tooShort = DecodeLimits(maxInputBytes: 0)
+limited(fromMsgPack(reserved, int, tooShort))
+limited(fromMsgPackBorrowed(reserved, TextSpan, tooShort))
+assert rejected(fromMsgPackBorrowed(reserved, TextSpan, DecodeLimits(maxItems: -1))).kind == invalidValue
+
 let one = DecodeLimits(maxBinaryBytes: 1, maxStringBytes: 1)
 limited(fromMsgPackBorrowed([0xc4'u8, 2, 0, 0], ByteSpan, one))
 limited(fromMsgPackBorrowed([0xa2'u8, 97, 98], TextSpan, one))

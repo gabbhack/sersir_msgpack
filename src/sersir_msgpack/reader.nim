@@ -196,8 +196,8 @@ func container(d: var MsgReader; kind: ContainerKind): int {.raises: SerdeFailur
   inc d.depth
 
 func openSeq*(d: var MsgReader): ContainerSize {.raises: SerdeFailure.} = ExactCount(length: d.container(elements))
-func nextElement*(d: var MsgReader; index: ElementPosition; count: ContainerSize): bool {.raises: SerdeFailure.} = int(
-    index) < count.exactSize()
+func nextElement*(d: var MsgReader; index: ElementPosition; count: ContainerSize): bool {.inline,
+    raises: SerdeFailure.} = int(index) < count.exactSize()
 func closeSeq*(d: var MsgReader) = dec d.depth
 func openMap*(d: var MsgReader): ContainerSize {.raises: SerdeFailure.} = ExactCount(length: d.container(pairsOfValues))
 func nextKey*(d: var MsgReader; index: PairPosition; count: ContainerSize): bool {.raises: SerdeFailure.} = int(index) <
@@ -293,7 +293,9 @@ func finishRead*(d: var MsgReader) {.raises: SerdeFailure.} =
 proc fromMsgPack*[T: Deserializable[MsgReader]](input: openArray[byte]; t: typedesc[T];
     limits = DefaultDecodeLimits): T {.raises: SerdeFailure.} =
   ## Decode one complete value. All returned strings and sequences are owned.
-  var d = reader(input, limits)
+  # The incremental reader template would materialize a second depth stack.
+  var d = MsgReader(bytes: input, budget: limits)
+  checkInput(d)
   let value = deserialize(d, T)
   d.finishRead()
   result = ensureMove(value)
@@ -302,8 +304,9 @@ proc fromMsgPackBorrowed*[T: Deserializable[MsgReader]](input: openArray[byte]; 
     limits = DefaultDecodeLimits): Borrowed[T,
     byte] {.raises: SerdeFailure.} =
   ## Keep a single borrow of the input, even for nested text and binary fields.
-  # Construct in the adapter, not in the caller's default(T) scope.
-  var d = reader(input, limits)
+  # As in fromMsgPack, construct the full cursor directly in its final slot.
+  var d = MsgReader(bytes: input, budget: limits)
+  checkInput(d)
   d.lend = true
   let value = deserialize(d, T)
   d.finishRead()
