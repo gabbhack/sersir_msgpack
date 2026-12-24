@@ -15,5 +15,5 @@ type
 
 const MaxDepth* = 128
 
-proc checkNanos*(ns: uint32) {.raises: SerdeFailure.} =
+func checkNanos*(ns: uint32) {.raises: SerdeFailure.} =
   if ns >= 1000000000'u32: reject(invalidValue, "invalid timestamp nanoseconds")
