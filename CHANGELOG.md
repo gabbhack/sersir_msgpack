@@ -1,3 +1,10 @@
+# Unreleased
+
+- Require Sersir Protocol 3. Upgrade the core and adapter together. Live
+  cursors and writers are move-only. The wire representation is unchanged.
+- Keep integer widths explicit and route dynamic arrays through the
+  sequence codec. Map order, arbitrary keys and duplicate keys are preserved.
+
 # 1.0.0-rc
 
 - Add an MIT license and a Pnak manifest that pulls in Sersir.
