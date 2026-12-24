@@ -3,6 +3,7 @@ import std/unicode
 import sersir
 import sersir/keys
 import sersir_msgpack/wire
+import sersir/wirebits
 include boundary
 
 type
@@ -15,6 +16,9 @@ type
   MsgKind* = enum
     mpNil, mpBool, mpUnsigned, mpSigned, mpFloat32, mpFloat64,
     mpString, mpBinary, mpExt, mpArray, mpMap
+
+proc `=copy`(dest: var MsgReader; src: MsgReader) {.error.}
+proc `=dup`(src: MsgReader): MsgReader {.error.}
 
 func reader*(input: openArray[byte]): MsgReader = MsgReader(input: input, limits: DefaultDecodeLimits)
 
@@ -75,32 +79,41 @@ proc readBool*(d: var MsgReader): bool {.raises: SerdeFailure.} =
   of 0xc3: result = true
   else: reject(wrongType, "expected bool")
 
-proc integer(d: var MsgReader; signed: bool): uint64 {.raises: SerdeFailure.} =
+proc signedWord(d: var MsgReader; width: int): int64 {.raises: SerdeFailure.} =
+  # The most negative 64-bit integer has no positive int64 magnitude.
+  let x = d.word(width)
+  if width == 8:
+    if x > uint64(high(int64)): return not int64(not x)
+    return int64(x)
+  let modulus = 1'i64 shl (width * 8)
+  let n = int64(x)
+  result = if n >= modulus div 2: n - modulus else: n
+
+proc integer[I: int64|uint64](d: var MsgReader; t: typedesc[I]): I {.raises: SerdeFailure.} =
   let m = d.tag()
   var x = 0'i64
   case m
-  of 0..127: return uint64(m)
+  of 0..127: return I(m)
   of 0xcc..0xcf:
-    let n = d.word(1 shl (int(m)-0xcc))
-    if signed and n > uint64(high(int64)): reject(outOfRange, "integer outside int64")
-    return n
+    let n = d.word(1 shl (int(m) - 0xcc))
+    when I is int64:
+      if n > uint64(high(int64)): reject(outOfRange, "integer outside int64")
+    return I(n)
   of 0xe0..0xff: x = int64(m) - 256
-  of 0xd0: x = int64(cast[int8](uint8(d.word(1))))
-  of 0xd1: x = int64(cast[int16](uint16(d.word(2))))
-  of 0xd2: x = int64(cast[int32](uint32(d.word(4))))
-  of 0xd3: x = cast[int64](d.word(8))
+  of 0xd0..0xd3: x = d.signedWord(1 shl (int(m) - 0xd0))
   else: reject(wrongType, "expected integer")
-  if not signed and x < 0: reject(outOfRange, "negative unsigned integer")
-  result = cast[uint64](x)
+  when I is uint64:
+    if x < 0: reject(outOfRange, "negative unsigned integer")
+  result = I(x)
 
-proc readUInt*(d: var MsgReader): uint64 {.raises: SerdeFailure.} = d.integer(false)
-proc readInt*(d: var MsgReader): int64 {.raises: SerdeFailure.} = cast[int64](d.integer(true))
+proc readUInt*(d: var MsgReader): uint64 {.raises: SerdeFailure.} = d.integer(uint64)
+proc readInt*(d: var MsgReader): int64 {.raises: SerdeFailure.} = d.integer(int64)
 
 proc readFloat*[F: SomeFloat](d: var MsgReader; t: typedesc[F]): F {.raises: SerdeFailure.} =
   case d.tag()
-  of 0xca: result = F(cast[float32](uint32(d.word(4))))
+  of 0xca: result = F(fromBits(uint32(d.word(4))))
   of 0xcb:
-    let n = cast[float64](d.word(8))
+    let n = fromBits(d.word(8))
     when F is float32:
       const limit = 3.4028234663852886e38
       if (n > limit and n < Inf) or (n < -limit and n > NegInf):
@@ -200,7 +213,7 @@ proc extHeader*(d: var MsgReader): tuple[code: int8; size: int] {.raises: SerdeF
   of 0xc7..0xc9: n = d.length(1 shl (int(m)-0xc7))
   else: reject(wrongType, "expected extension")
   if n > d.limits.maxBinaryBytes: reject(outOfRange, "extension byte limit exceeded")
-  let code = cast[int8](uint8(d.word(1)))
+  let code = int8(d.signedWord(1))
   if n > d.input.len-d.pos: reject(invalidSyntax, "truncated extension")
   result = (code: code, size: n)
 
@@ -212,7 +225,7 @@ proc timestampBody*(d: var MsgReader; n: int): Timestamp {.raises: SerdeFailure.
     result = Timestamp(seconds: int64(x and 0x3ffffffff'u64), nanoseconds: uint32(x shr 34))
   of 12:
     let ns = uint32(d.word(4))
-    result = Timestamp(seconds: cast[int64](d.word(8)), nanoseconds: ns)
+    result = Timestamp(seconds: d.signedWord(8), nanoseconds: ns)
   else: reject(invalidValue, "bad timestamp size")
   checkNanos(result.nanoseconds)
 
@@ -264,7 +277,7 @@ proc fromMsgPack*[T: Deserializable[MsgReader]](input: openArray[byte]; t: typed
   initReader(d, input, limits, false)
   let value = deserialize(d, T)
   d.finishRead()
-  result = value
+  result = ensureMove(value)
 
 proc fromMsgPackBorrowed*[T: Deserializable[MsgReader]](input: openArray[byte]; t: typedesc[T];
     limits = DefaultDecodeLimits): Borrowed[T,
@@ -275,4 +288,4 @@ proc fromMsgPackBorrowed*[T: Deserializable[MsgReader]](input: openArray[byte]; 
   initReader(d, input, limits, true)
   let value = deserialize(d, T)
   d.finishRead()
-  result = borrowed(input, value)
+  result = borrowed(input, ensureMove(value))
