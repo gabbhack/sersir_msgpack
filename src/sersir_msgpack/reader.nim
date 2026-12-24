@@ -7,9 +7,11 @@ import sersir/wirebits
 include boundary
 
 type
-  MsgReader* = object
+  InputView = object
     bytes: openArray[byte]
     budget: DecodeLimits
+  MsgReader* = object
+    view: InputView
     pos, depth: int
     records: array[MaxDepth, int]
     lend: bool
@@ -20,27 +22,25 @@ type
 proc `=copy`(dest: var MsgReader; src: MsgReader) {.error.}
 proc `=dup`(src: MsgReader): MsgReader {.error.}
 
-# Construct the cursor in place: the input is read-only, not the position.
-# Keep both arguments single-evaluation, even with custom budgets.
-func checkInput(d: MsgReader) {.raises: SerdeFailure.} =
-  d.budget.checkLimits()
-  if d.bytes.len > d.budget.maxInputBytes: reject(outOfRange, "input byte limit exceeded")
+# Validate the view, not the mutable cursor. An inner template block would
+# end the lifetime of an input literal before the cursor's first read.
+func checkedInput(input: openArray[byte]; limits: DecodeLimits): InputView {.raises: SerdeFailure.} =
+  limits.checkLimits()
+  if input.len > limits.maxInputBytes: reject(outOfRange, "input byte limit exceeded")
+  result = InputView(bytes: input, budget: limits)
 
 template reader*(input: openArray[byte]): MsgReader =
-  MsgReader(bytes: input, budget: DefaultDecodeLimits)
+  MsgReader(view: InputView(bytes: input, budget: DefaultDecodeLimits))
 
 template reader*(input: openArray[byte]; limits: DecodeLimits): MsgReader =
   ## Incremental reads share one budget across the whole input.
-  block:
-    var cursor = MsgReader(bytes: input, budget: limits)
-    checkInput(cursor)
-    cursor
+  MsgReader(view: checkedInput(input, limits))
 
 func position*(d: MsgReader): int = d.pos
 
 func peek(d: MsgReader): byte {.raises: SerdeFailure.} =
-  if d.pos < 0 or d.pos >= d.bytes.len: reject(invalidSyntax, "truncated MessagePack")
-  result = d.bytes[d.pos]
+  if d.pos < 0 or d.pos >= d.view.bytes.len: reject(invalidSyntax, "truncated MessagePack")
+  result = d.view.bytes[d.pos]
   if result == 0xc1: reject(invalidSyntax, "reserved MessagePack marker")
 
 func peekKind*(d: MsgReader): MsgKind {.raises: SerdeFailure.} =
@@ -64,12 +64,12 @@ func tag(d: var MsgReader): byte {.raises: SerdeFailure.} =
 
 func word(d: var MsgReader; width: int): uint64 {.raises: SerdeFailure.} =
   let start = d.pos
-  if start < 0 or width < 0 or width > d.bytes.len - start: reject(invalidSyntax, "truncated number")
+  if start < 0 or width < 0 or width > d.view.bytes.len - start: reject(invalidSyntax, "truncated number")
   let stop = start + width
-  if stop > d.bytes.len: reject(invalidSyntax, "truncated number")
+  if stop > d.view.bytes.len: reject(invalidSyntax, "truncated number")
   result = 0
   for i in start ..< stop:
-    result = (result shl 8) or uint64(d.bytes[i])
+    result = (result shl 8) or uint64(d.view.bytes[i])
   d.pos = stop
 
 func length(d: var MsgReader; width: int): int {.raises: SerdeFailure.} =
@@ -130,8 +130,8 @@ func readFloat*[F: SomeFloat](d: var MsgReader; t: typedesc[F]): F {.raises: Ser
   else: reject(wrongType, "expected float")
 
 func take(d: var MsgReader; n: int): ByteSpan {.raises: SerdeFailure.} =
-  if n > d.budget.maxBinaryBytes: reject(outOfRange, "binary byte limit exceeded")
-  result = span(d.bytes, d.pos, n)
+  if n > d.view.budget.maxBinaryBytes: reject(outOfRange, "binary byte limit exceeded")
+  result = span(d.view.bytes, d.pos, n)
   d.pos += n
 
 func binary(d: var MsgReader): ByteSpan {.raises: SerdeFailure.} =
@@ -147,8 +147,8 @@ proc text(d: var MsgReader): TextSpan {.raises: SerdeFailure.} =
   of 0xa0..0xbf: n = int(m)-0xa0
   of 0xd9..0xdb: n = d.length(1 shl (int(m)-0xd9))
   else: reject(wrongType, "expected UTF-8 string")
-  if n > d.budget.maxStringBytes: reject(outOfRange, "string byte limit exceeded")
-  result = takeUtf8(d.bytes, d.pos, n)
+  if n > d.view.budget.maxStringBytes: reject(outOfRange, "string byte limit exceeded")
+  result = takeUtf8(d.view.bytes, d.pos, n)
 
 func readByteSpan*(d: var MsgReader): ByteSpan {.raises: SerdeFailure.} =
   if not d.lend: reject(unsupportedValue, "ByteSpan requires fromMsgPackBorrowed")
@@ -159,25 +159,25 @@ proc readTextSpan*(d: var MsgReader): TextSpan {.raises: SerdeFailure.} =
 
 proc readBytes*(d: var MsgReader): seq[byte] {.raises: SerdeFailure.} =
   let part = d.binary()
-  result = @(d.bytes.slice(part))
+  result = @(d.view.bytes.slice(part))
 proc readString*(d: var MsgReader): string {.raises: SerdeFailure.} =
   let part = d.text()
   result = ""
-  result.add d.bytes.chars.slice(part)
+  result.add d.view.bytes.chars.slice(part)
 
 proc applyBytes*[R](d: var MsgReader;
     consume: proc (data: openArray[byte]): R {.raises: SerdeFailure.}): R {.raises: SerdeFailure.} =
   let part = d.binary()
-  result = consume(d.bytes.slice(part))
+  result = consume(d.view.bytes.slice(part))
 proc applyChars*[R](d: var MsgReader;
     consume: proc (data: openArray[char]): R {.raises: SerdeFailure.}): R {.raises: SerdeFailure.} =
   let part = d.text()
-  result = consume(d.bytes.chars.slice(part))
+  result = consume(d.view.bytes.chars.slice(part))
 
 type ContainerKind = enum elements, pairsOfValues
 
 func container(d: var MsgReader; kind: ContainerKind): int {.raises: SerdeFailure.} =
-  if d.depth >= min(MaxDepth, d.budget.maxDepth): reject(outOfRange, "container depth exceeded")
+  if d.depth >= min(MaxDepth, d.view.budget.maxDepth): reject(outOfRange, "container depth exceeded")
   let fixed = if kind == elements: 0x90 else: 0x80
   let long = if kind == elements: 0xdc else: 0xde
   let m = int(d.tag())
@@ -186,13 +186,13 @@ func container(d: var MsgReader; kind: ContainerKind): int {.raises: SerdeFailur
   elif m == long+1: result = d.length(4)
   elif kind == elements: reject(wrongType, "expected array")
   else: reject(wrongType, "expected map")
-  if result > d.budget.maxItems or result > d.budget.maxTotalItems:
+  if result > d.view.budget.maxItems or result > d.view.budget.maxTotalItems:
     reject(outOfRange, "container item limit exceeded")
   # At least one marker byte per child, even for nil and empty strings.
-  let remaining = d.bytes.len - d.pos
+  let remaining = d.view.bytes.len - d.pos
   let capacity = if kind == elements: remaining else: remaining div 2
   if result > capacity: reject(invalidSyntax, "truncated container")
-  d.budget.maxTotalItems -= result
+  d.view.budget.maxTotalItems -= result
   inc d.depth
 
 func openSeq*(d: var MsgReader): ContainerSize {.raises: SerdeFailure.} = ExactCount(length: d.container(elements))
@@ -222,7 +222,7 @@ proc nextKnownField*(d: var MsgReader; index: RecordPosition; names: openArray[
     string]): KnownKey {.raises: SerdeFailure.} =
   if int(index) == d.records[d.recordSlot()]: return KnownEnd()
   let part = d.text()
-  result = matchField(d.bytes.chars.slice(part), names)
+  result = matchField(d.view.bytes.chars.slice(part), names)
 func closeRecord*(d: var MsgReader) = d.closeMap()
 
 func extHeader*(d: var MsgReader): tuple[code: int8; size: int] {.raises: SerdeFailure.} =
@@ -232,9 +232,9 @@ func extHeader*(d: var MsgReader): tuple[code: int8; size: int] {.raises: SerdeF
   of 0xd4..0xd8: n = 1 shl (int(m)-0xd4)
   of 0xc7..0xc9: n = d.length(1 shl (int(m)-0xc7))
   else: reject(wrongType, "expected extension")
-  if n > d.budget.maxBinaryBytes: reject(outOfRange, "extension byte limit exceeded")
+  if n > d.view.budget.maxBinaryBytes: reject(outOfRange, "extension byte limit exceeded")
   let code = int8(d.signedWord(1))
-  if n > d.bytes.len-d.pos: reject(invalidSyntax, "truncated extension")
+  if n > d.view.bytes.len-d.pos: reject(invalidSyntax, "truncated extension")
   result = (code: code, size: n)
 
 func timestampBody*(d: var MsgReader; n: int): Timestamp {.raises: SerdeFailure.} =
@@ -251,7 +251,7 @@ func timestampBody*(d: var MsgReader; n: int): Timestamp {.raises: SerdeFailure.
 
 proc extBody*(d: var MsgReader; code: int8; n: int): Extension {.raises: SerdeFailure.} =
   let part = d.take(n)
-  result = Extension(code: code, data: @(d.bytes.slice(part)))
+  result = Extension(code: code, data: @(d.view.bytes.slice(part)))
 
 proc deserialize*(d: var MsgReader; t: typedesc[Extension]): Extension {.raises: SerdeFailure.} =
   let ext = d.extHeader()
@@ -288,26 +288,25 @@ proc skipValue*(d: var MsgReader) {.raises: SerdeFailure.} =
 
 func finishRead*(d: var MsgReader) {.raises: SerdeFailure.} =
   if d.depth != 0: reject(invalidSyntax, "unfinished container")
-  if d.pos != d.bytes.len: reject(trailingData, "trailing MessagePack data")
+  if d.pos != d.view.bytes.len: reject(trailingData, "trailing MessagePack data")
 
 proc fromMsgPack*[T: Deserializable[MsgReader]](input: openArray[byte]; t: typedesc[T];
     limits = DefaultDecodeLimits): T {.raises: SerdeFailure.} =
   ## Decode one complete value. All returned strings and sequences are owned.
-  # The incremental reader template would materialize a second depth stack.
-  var d = MsgReader(bytes: input, budget: limits)
-  checkInput(d)
+  var d = MsgReader(view: checkedInput(input, limits))
   let value = deserialize(d, T)
   d.finishRead()
   result = ensureMove(value)
+
+# Select the library constructor before introducing the model's overloads.
+type Wrap[T] = proc(input: openArray[byte]; value: sink T): Borrowed[T, byte] {.nimcall.}
+func document[T](): Wrap[T] {.inline.} = sersir.borrowed[byte, T]
 
 proc fromMsgPackBorrowed*[T: Deserializable[MsgReader]](input: openArray[byte]; t: typedesc[T];
     limits = DefaultDecodeLimits): Borrowed[T,
     byte] {.raises: SerdeFailure.} =
   ## Keep a single borrow of the input, even for nested text and binary fields.
-  # As in fromMsgPack, construct the full cursor directly in its final slot.
-  var d = MsgReader(bytes: input, budget: limits)
-  checkInput(d)
-  d.lend = true
+  var d = MsgReader(view: checkedInput(input, limits), lend: true)
   let value = deserialize(d, T)
   d.finishRead()
-  result = borrowed(input, ensureMove(value))
+  result = document[T]()(input, ensureMove(value))
