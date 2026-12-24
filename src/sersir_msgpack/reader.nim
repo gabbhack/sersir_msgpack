@@ -190,12 +190,12 @@ func container(d: var MsgReader; kind: ContainerKind): int {.raises: SerdeFailur
   d.limits.maxTotalItems -= result
   inc d.depth
 
-func openSeq*(d: var MsgReader): int {.raises: SerdeFailure.} = d.container(elements)
-func nextElement*(d: var MsgReader; index, count: int): bool = index < count
+func openSeq*(d: var MsgReader): ContainerSize {.raises: SerdeFailure.} = ExactCount(length: d.container(elements))
+func nextElement*(d: var MsgReader; index: ElementPosition; count: ContainerSize): bool {.raises: SerdeFailure.} = int(index) < count.exactSize()
 func closeSeq*(d: var MsgReader) = dec d.depth
-func openMap*(d: var MsgReader): int {.raises: SerdeFailure.} = d.container(pairsOfValues)
-func nextKey*(d: var MsgReader; index, count: int): bool = index < count
-func nextValue*(d: var MsgReader; index: int) = discard
+func openMap*(d: var MsgReader): ContainerSize {.raises: SerdeFailure.} = ExactCount(length: d.container(pairsOfValues))
+func nextKey*(d: var MsgReader; index: PairPosition; count: ContainerSize): bool {.raises: SerdeFailure.} = int(index) < count.exactSize()
+func nextValue*(d: var MsgReader; index: PairPosition) = discard
 func closeMap*(d: var MsgReader) = dec d.depth
 func namedFields*(d: MsgReader) = discard
 
@@ -206,13 +206,13 @@ func recordSlot(d: MsgReader): int {.inline, raises: SerdeFailure,
   result = index
 
 func openRecord*(d: var MsgReader) {.raises: SerdeFailure.} =
-  let n = d.openMap()
+  let n = d.container(pairsOfValues)
   d.records[d.recordSlot()] = n
-proc nextField*(d: var MsgReader; index, count: int): FieldKey {.raises: SerdeFailure.} =
-  if index == d.records[d.recordSlot()]: return NoField()
+proc nextField*(d: var MsgReader; index: RecordPosition; count: int): FieldKey {.raises: SerdeFailure.} =
+  if int(index) == d.records[d.recordSlot()]: return NoField()
   result = ByName(name: d.readString())
-proc nextKnownField*(d: var MsgReader; index: int; names: openArray[string]): FieldKey {.raises: SerdeFailure.} =
-  if index == d.records[d.recordSlot()]: return NoField()
+proc nextKnownField*(d: var MsgReader; index: RecordPosition; names: openArray[string]): KnownKey {.raises: SerdeFailure.} =
+  if int(index) == d.records[d.recordSlot()]: return KnownEnd()
   let part = d.text()
   result = matchField(d.input.chars.slice(part), names)
 func closeRecord*(d: var MsgReader) = d.closeMap()
@@ -268,11 +268,11 @@ proc skipValue*(d: var MsgReader) {.raises: SerdeFailure.} =
     if ext.code == -1: discard d.timestampBody(ext.size)
     else: discard d.take(ext.size)
   of mpArray:
-    let n = d.openSeq()
+    let n = d.openSeq().exactSize()
     for i in 0 ..< n: d.skipValue()
     d.closeSeq()
   of mpMap:
-    let n = d.openMap()
+    let n = d.openMap().exactSize()
     for i in 0 ..< n:
       d.skipValue()
       d.skipValue()
