@@ -293,7 +293,7 @@ func finishRead*(d: var MsgReader) {.raises: SerdeFailure.} =
 proc fromMsgPack*[T: Deserializable[MsgReader]](input: openArray[byte]; t: typedesc[T];
     limits = DefaultDecodeLimits): T {.raises: SerdeFailure.} =
   ## Decode one complete value. All returned strings and sequences are owned.
-  var d = MsgReader(view: checkedInput(input, limits))
+  var d = reader(input, limits)
   let value = deserialize(d, T)
   d.finishRead()
   result = ensureMove(value)
@@ -306,7 +306,9 @@ proc fromMsgPackBorrowed*[T: Deserializable[MsgReader]](input: openArray[byte]; 
     limits = DefaultDecodeLimits): Borrowed[T,
     byte] {.raises: SerdeFailure.} =
   ## Keep a single borrow of the input, even for nested text and binary fields.
-  var d = MsgReader(view: checkedInput(input, limits), lend: true)
+  # Construct in the adapter, not in the caller's default(T) scope.
+  var d = reader(input, limits)
+  d.lend = true
   let value = deserialize(d, T)
   d.finishRead()
   result = document[T]()(input, ensureMove(value))
