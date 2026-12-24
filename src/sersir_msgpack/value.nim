@@ -29,13 +29,7 @@ proc serialize*(s: var MsgWriter; x: Value) {.raises: SerdeFailure.} =
   of BinaryValue(v): s.writeBytes(v)
   of ExtValue(v): serialize(s, v)
   of TimeValue(v): serialize(s, v)
-  of ArrayValue(xs):
-    s.beginSeq(xs.len)
-    for i, v in xs:
-      atPath($i):
-        s.writeElement(i)
-        serialize(s, v)
-    s.endSeq()
+  of ArrayValue(xs): serialize(s, xs)
   of MapValue(entries):
     s.beginMap(entries.len)
     for i, pair in entries:
@@ -64,13 +58,7 @@ proc deserialize*(d: var MsgReader; t: typedesc[Value]): Value {.raises: SerdeFa
     let ext = d.extHeader()
     if ext.code == -1: result = TimeValue(timestamp: d.timestampBody(ext.size))
     else: result = ExtValue(extension: d.extBody(ext.code, ext.size))
-  of mpArray:
-    let n = d.openSeq()
-    var xs: seq[Value] = @[]
-    for i in 0 ..< n:
-      atPath($i): xs.add deserialize(d, Value)
-    d.closeSeq()
-    result = ArrayValue(items: move(xs))
+  of mpArray: result = ArrayValue(items: deserialize(d, seq[Value]))
   of mpMap:
     let n = d.openMap()
     var entries: seq[(Value, Value)] = @[]
