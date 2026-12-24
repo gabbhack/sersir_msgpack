@@ -2,6 +2,7 @@
 import std/unicode
 import sersir
 import sersir_msgpack/wire
+import sersir/wirebits
 include boundary
 
 type MsgWriter* = object
@@ -11,6 +12,9 @@ type MsgWriter* = object
   case bound: bool
   of true: input: openArray[byte]
   else: discard
+
+proc `=copy`(dest: var MsgWriter; src: MsgWriter) {.error.}
+proc `=dup`(src: MsgWriter): MsgWriter {.error.}
 
 proc writer*(): MsgWriter = MsgWriter(bound: false)
 
@@ -48,6 +52,11 @@ proc writeUInt*(s: var MsgWriter; x: uint64) =
     s.token(0xcf)
     s.word(x, 8)
 
+# Only the low width bytes are written. Complement a nonnegative
+# magnitude so even low(int64) needs no out-of-range conversion.
+func bits(x: int64): uint64 {.inline.} =
+  if x < 0: not uint64(not x) else: uint64(x)
+
 proc writeInt*(s: var MsgWriter; x: int64) =
   if x >= 0: s.writeUInt(uint64(x))
   elif x >= -32: s.token(byte(x+256))
@@ -56,21 +65,21 @@ proc writeInt*(s: var MsgWriter; x: int64) =
     s.buf.add byte(x+256)
   elif x >= -32768:
     s.token(0xd1)
-    s.word(cast[uint64](x), 2)
+    s.word(bits(x), 2)
   elif x >= -2147483648'i64:
     s.token(0xd2)
-    s.word(cast[uint64](x), 4)
+    s.word(bits(x), 4)
   else:
     s.token(0xd3)
-    s.word(cast[uint64](x), 8)
+    s.word(bits(x), 8)
 
 proc writeFloat*[F: SomeFloat](s: var MsgWriter; x: F) =
   when F is float32:
     s.token(0xca)
-    s.word(uint64(cast[uint32](x)), 4)
+    s.word(uint64(floatBits(float32(x))), 4)
   else:
     s.token(0xcb)
-    s.word(cast[uint64](x), 8)
+    s.word(floatBits(float64(x)), 8)
 
 proc size(s: var MsgWriter; n, tag8, tag16: int) {.raises: SerdeFailure.} =
   if n < 0 or uint64(n) > 0xffffffff'u64: reject(outOfRange, "length outside uint32")
@@ -116,7 +125,7 @@ proc serialize*(s: var MsgWriter; x: Extension) {.raises: SerdeFailure.} =
   of 8: s.token(0xd7)
   of 16: s.token(0xd8)
   else: s.size(x.data.len, 0xc7, 0xc8)
-  s.buf.add cast[byte](x.code)
+  s.buf.add byte(bits(int64(x.code)) and 255)
   for b in x.data: s.buf.add b
 
 proc serialize*(s: var MsgWriter; x: Timestamp) {.raises: SerdeFailure.} =
@@ -135,7 +144,7 @@ proc serialize*(s: var MsgWriter; x: Timestamp) {.raises: SerdeFailure.} =
     s.buf.add 12'u8
     s.buf.add 255'u8
     s.word(uint64(x.nanoseconds), 4)
-    s.word(cast[uint64](x.seconds), 8)
+    s.word(bits(x.seconds), 8)
 
 proc beginContainer(s: var MsgWriter; n, fixed, long: int) {.raises: SerdeFailure.} =
   if s.depth >= MaxDepth: reject(outOfRange, "container depth exceeded")
