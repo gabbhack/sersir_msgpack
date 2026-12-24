@@ -17,3 +17,8 @@ proc decode*[D](d: var D; t: typedesc[Reading]): Reading = panic "captured decod
 proc decodeBorrowed*[E, D](input: openArray[E]; d: var D; t: typedesc[Reading]): Borrowed[Reading, E] =
   panic "captured decodeBorrowed"
 proc encode*[S](s: var S; x: Reading): seq[byte] = panic "captured encode"
+
+proc borrowed*(input: openArray[byte]; value: Reading): Borrowed[Reading, byte] =
+  panic "captured borrowed"
+proc borrowed*[E, T](input: openArray[byte]; value: Reading): Borrowed[Reading, byte] =
+  panic "captured generic borrowed"

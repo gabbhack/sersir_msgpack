@@ -1,14 +1,17 @@
 ## Checked reader over a stable byte slice. No input-sized scratch buffer.
-import std/unicode
+{.feature: "staticContracts".}
 import sersir
 import sersir/keys
 import sersir_msgpack/wire
+import sersir/wirebits
 include boundary
 
 type
+  InputView = object
+    bytes: openArray[byte]
+    budget: DecodeLimits
   MsgReader* = object
-    input: openArray[byte]
-    limits: DecodeLimits
+    view: InputView
     pos, depth: int
     records: array[MaxDepth, int]
     lend: bool
@@ -16,25 +19,31 @@ type
     mpNil, mpBool, mpUnsigned, mpSigned, mpFloat32, mpFloat64,
     mpString, mpBinary, mpExt, mpArray, mpMap
 
-func reader*(input: openArray[byte]): MsgReader = MsgReader(input: input, limits: DefaultDecodeLimits)
+proc `=copy`(dest: var MsgReader; src: MsgReader) {.error.}
+proc `=dup`(src: MsgReader): MsgReader {.error.}
 
-proc initReader(d: out MsgReader; input: openArray[byte]; limits: DecodeLimits; lend: bool) {.raises: SerdeFailure.} =
+# Validate the view, not the mutable cursor. An inner template block would
+# end the lifetime of an input literal before the cursor's first read.
+func checkedInput(input: openArray[byte]; limits: DecodeLimits): InputView {.raises: SerdeFailure.} =
   limits.checkLimits()
   if input.len > limits.maxInputBytes: reject(outOfRange, "input byte limit exceeded")
-  d = MsgReader(input: input, limits: limits, lend: lend)
+  result = InputView(bytes: input, budget: limits)
 
-proc reader*(input: openArray[byte]; limits: DecodeLimits): MsgReader {.raises: SerdeFailure.} =
+template reader*(input: openArray[byte]): MsgReader =
+  MsgReader(view: InputView(bytes: input, budget: DefaultDecodeLimits))
+
+template reader*(input: openArray[byte]; limits: DecodeLimits): MsgReader =
   ## Incremental reads share one budget across the whole input.
-  initReader(result, input, limits, false)
+  MsgReader(view: checkedInput(input, limits))
 
 func position*(d: MsgReader): int = d.pos
 
-proc peek(d: MsgReader): byte {.raises: SerdeFailure.} =
-  if d.pos >= d.input.len: reject(invalidSyntax, "truncated MessagePack")
-  result = d.input[d.pos]
+func peek(d: MsgReader): byte {.raises: SerdeFailure.} =
+  if d.pos < 0 or d.pos >= d.view.bytes.len: reject(invalidSyntax, "truncated MessagePack")
+  result = d.view.bytes[d.pos]
   if result == 0xc1: reject(invalidSyntax, "reserved MessagePack marker")
 
-proc peekKind*(d: MsgReader): MsgKind {.raises: SerdeFailure.} =
+func peekKind*(d: MsgReader): MsgKind {.raises: SerdeFailure.} =
   ## Inspect the next marker without consuming it. Only markers reserve 0xc1.
   case d.peek()
   of 0..127, 0xcc..0xcf: result = mpUnsigned
@@ -49,58 +58,70 @@ proc peekKind*(d: MsgReader): MsgKind {.raises: SerdeFailure.} =
   of 0xcb: result = mpFloat64
   else: result = mpExt
 
-proc tag(d: var MsgReader): byte {.raises: SerdeFailure.} =
+func tag(d: var MsgReader): byte {.raises: SerdeFailure.} =
   result = d.peek()
   inc d.pos
 
-proc word(d: var MsgReader; width: int): uint64 {.raises: SerdeFailure.} =
-  if width > d.input.len - d.pos: reject(invalidSyntax, "truncated number")
+func word(d: var MsgReader; width: int): uint64 {.raises: SerdeFailure.} =
+  let start = d.pos
+  if start < 0 or width < 0 or width > d.view.bytes.len - start: reject(invalidSyntax, "truncated number")
+  let stop = start + width
+  if stop > d.view.bytes.len: reject(invalidSyntax, "truncated number")
   result = 0
-  for i in 0 ..< width:
-    result = (result shl 8) or uint64(d.input[d.pos])
-    inc d.pos
+  for i in start ..< stop:
+    result = (result shl 8) or uint64(d.view.bytes[i])
+  d.pos = stop
 
-proc length(d: var MsgReader; width: int): int {.raises: SerdeFailure.} =
+func length(d: var MsgReader; width: int): int {.raises: SerdeFailure.} =
   let n = d.word(width)
   if n > uint64(high(int)): reject(outOfRange, "length outside int")
   result = int(n)
 
-proc readPresence*(d: var MsgReader): bool {.raises: SerdeFailure.} =
+func readPresence*(d: var MsgReader): bool {.raises: SerdeFailure.} =
   result = d.peek() != 0xc0
   if not result: inc d.pos
 
-proc readBool*(d: var MsgReader): bool {.raises: SerdeFailure.} =
+func readBool*(d: var MsgReader): bool {.raises: SerdeFailure.} =
   case d.tag()
   of 0xc2: result = false
   of 0xc3: result = true
   else: reject(wrongType, "expected bool")
 
-proc integer(d: var MsgReader; signed: bool): uint64 {.raises: SerdeFailure.} =
+func signedWord(d: var MsgReader; width: int): int64 {.raises: SerdeFailure.} =
+  # The most negative 64-bit integer has no positive int64 magnitude.
+  let x = d.word(width)
+  if width == 8:
+    if x > uint64(high(int64)): return not int64(not x)
+    return int64(x)
+  let modulus = 1'i64 shl (width * 8)
+  let n = int64(x)
+  result = if n >= modulus div 2: n - modulus else: n
+
+func integer[I: int64|uint64](d: var MsgReader; t: typedesc[I]): I {.raises: SerdeFailure.} =
   let m = d.tag()
   var x = 0'i64
   case m
-  of 0..127: return uint64(m)
+  of 0..127: return I(m)
   of 0xcc..0xcf:
-    let n = d.word(1 shl (int(m)-0xcc))
-    if signed and n > uint64(high(int64)): reject(outOfRange, "integer outside int64")
-    return n
+    let n = d.word(1 shl (int(m) - 0xcc))
+    when I is int64:
+      if n > uint64(high(int64)): reject(outOfRange, "integer outside int64")
+    return I(n)
   of 0xe0..0xff: x = int64(m) - 256
-  of 0xd0: x = int64(cast[int8](uint8(d.word(1))))
-  of 0xd1: x = int64(cast[int16](uint16(d.word(2))))
-  of 0xd2: x = int64(cast[int32](uint32(d.word(4))))
-  of 0xd3: x = cast[int64](d.word(8))
+  of 0xd0..0xd3: x = d.signedWord(1 shl (int(m) - 0xd0))
   else: reject(wrongType, "expected integer")
-  if not signed and x < 0: reject(outOfRange, "negative unsigned integer")
-  result = cast[uint64](x)
+  when I is uint64:
+    if x < 0: reject(outOfRange, "negative unsigned integer")
+  result = I(x)
 
-proc readUInt*(d: var MsgReader): uint64 {.raises: SerdeFailure.} = d.integer(false)
-proc readInt*(d: var MsgReader): int64 {.raises: SerdeFailure.} = cast[int64](d.integer(true))
+func readUInt*(d: var MsgReader): uint64 {.raises: SerdeFailure.} = d.integer(uint64)
+func readInt*(d: var MsgReader): int64 {.raises: SerdeFailure.} = d.integer(int64)
 
-proc readFloat*[F: SomeFloat](d: var MsgReader; t: typedesc[F]): F {.untyped, raises: SerdeFailure.} =
+func readFloat*[F: SomeFloat](d: var MsgReader; t: typedesc[F]): F {.raises: SerdeFailure.} =
   case d.tag()
-  of 0xca: result = F(cast[float32](uint32(d.word(4))))
+  of 0xca: result = F(fromBits(uint32(d.word(4))))
   of 0xcb:
-    let n = cast[float64](d.word(8))
+    let n = fromBits(d.word(8))
     when F is float32:
       const limit = 3.4028234663852886e38
       if (n > limit and n < Inf) or (n < -limit and n > NegInf):
@@ -108,12 +129,12 @@ proc readFloat*[F: SomeFloat](d: var MsgReader; t: typedesc[F]): F {.untyped, ra
     result = F(n)
   else: reject(wrongType, "expected float")
 
-proc take(d: var MsgReader; n: int): ByteSpan {.raises: SerdeFailure.} =
-  if n > d.limits.maxBinaryBytes: reject(outOfRange, "binary byte limit exceeded")
-  result = span(d.input, d.pos, n)
+func take(d: var MsgReader; n: int): ByteSpan {.raises: SerdeFailure.} =
+  if n > d.view.budget.maxBinaryBytes: reject(outOfRange, "binary byte limit exceeded")
+  result = span(d.view.bytes, d.pos, n)
   d.pos += n
 
-proc binary(d: var MsgReader): ByteSpan {.raises: SerdeFailure.} =
+func binary(d: var MsgReader): ByteSpan {.raises: SerdeFailure.} =
   let m = d.tag()
   if m < 0xc4 or m > 0xc6: reject(wrongType, "expected binary")
   let n = d.length(1 shl (int(m)-0xc4))
@@ -126,13 +147,10 @@ proc text(d: var MsgReader): TextSpan {.raises: SerdeFailure.} =
   of 0xa0..0xbf: n = int(m)-0xa0
   of 0xd9..0xdb: n = d.length(1 shl (int(m)-0xd9))
   else: reject(wrongType, "expected UTF-8 string")
-  if n > d.limits.maxStringBytes: reject(outOfRange, "string byte limit exceeded")
-  let input = d.input.chars
-  result = span(input, d.pos, n)
-  if validateUtf8(input.slice(result)) != -1: reject(invalidSyntax, "invalid UTF-8")
-  d.pos += n
+  if n > d.view.budget.maxStringBytes: reject(outOfRange, "string byte limit exceeded")
+  result = takeUtf8(d.view.bytes, d.pos, n)
 
-proc readByteSpan*(d: var MsgReader): ByteSpan {.raises: SerdeFailure.} =
+func readByteSpan*(d: var MsgReader): ByteSpan {.raises: SerdeFailure.} =
   if not d.lend: reject(unsupportedValue, "ByteSpan requires fromMsgPackBorrowed")
   result = d.binary()
 proc readTextSpan*(d: var MsgReader): TextSpan {.raises: SerdeFailure.} =
@@ -141,70 +159,85 @@ proc readTextSpan*(d: var MsgReader): TextSpan {.raises: SerdeFailure.} =
 
 proc readBytes*(d: var MsgReader): seq[byte] {.raises: SerdeFailure.} =
   let part = d.binary()
-  result = @(d.input.slice(part))
+  result = @(d.view.bytes.slice(part))
 proc readString*(d: var MsgReader): string {.raises: SerdeFailure.} =
   let part = d.text()
   result = ""
-  result.add d.input.chars.slice(part)
+  result.add d.view.bytes.chars.slice(part)
 
 proc applyBytes*[R](d: var MsgReader;
     consume: proc (data: openArray[byte]): R {.raises: SerdeFailure.}): R {.raises: SerdeFailure.} =
   let part = d.binary()
-  result = consume(d.input.slice(part))
+  result = consume(d.view.bytes.slice(part))
 proc applyChars*[R](d: var MsgReader;
     consume: proc (data: openArray[char]): R {.raises: SerdeFailure.}): R {.raises: SerdeFailure.} =
   let part = d.text()
-  result = consume(d.input.chars.slice(part))
+  result = consume(d.view.bytes.chars.slice(part))
 
-proc container(d: var MsgReader; fixed, long, arity: int): int {.raises: SerdeFailure.} =
-  if d.depth >= min(MaxDepth, d.limits.maxDepth): reject(outOfRange, "container depth exceeded")
+type ContainerKind = enum elements, pairsOfValues
+
+func container(d: var MsgReader; kind: ContainerKind): int {.raises: SerdeFailure.} =
+  if d.depth >= min(MaxDepth, d.view.budget.maxDepth): reject(outOfRange, "container depth exceeded")
+  let fixed = if kind == elements: 0x90 else: 0x80
+  let long = if kind == elements: 0xdc else: 0xde
   let m = int(d.tag())
   if m >= fixed and m < fixed+16: result = m-fixed
   elif m == long: result = d.length(2)
   elif m == long+1: result = d.length(4)
-  elif arity == 1: reject(wrongType, "expected array")
+  elif kind == elements: reject(wrongType, "expected array")
   else: reject(wrongType, "expected map")
-  if result > d.limits.maxItems or result > d.limits.maxTotalItems:
+  if result > d.view.budget.maxItems or result > d.view.budget.maxTotalItems:
     reject(outOfRange, "container item limit exceeded")
   # At least one marker byte per child, even for nil and empty strings.
-  if result > (d.input.len - d.pos) div arity: reject(invalidSyntax, "truncated container")
-  d.limits.maxTotalItems -= result
+  let remaining = d.view.bytes.len - d.pos
+  let capacity = if kind == elements: remaining else: remaining div 2
+  if result > capacity: reject(invalidSyntax, "truncated container")
+  d.view.budget.maxTotalItems -= result
   inc d.depth
 
-proc openSeq*(d: var MsgReader): int {.raises: SerdeFailure.} = d.container(0x90, 0xdc, 1)
-proc nextElement*(d: var MsgReader; index, count: int): bool = index < count
-proc closeSeq*(d: var MsgReader) = dec d.depth
-proc openMap*(d: var MsgReader): int {.raises: SerdeFailure.} = d.container(0x80, 0xde, 2)
-proc nextKey*(d: var MsgReader; index, count: int): bool = index < count
-proc nextValue*(d: var MsgReader; index: int) = discard
-proc closeMap*(d: var MsgReader) = dec d.depth
-proc namedFields*(d: MsgReader) = discard
+func openSeq*(d: var MsgReader): ContainerSize {.raises: SerdeFailure.} = ExactCount(length: d.container(elements))
+func nextElement*(d: var MsgReader; index: ElementPosition; count: ContainerSize): bool {.raises: SerdeFailure.} = int(
+    index) < count.exactSize()
+func closeSeq*(d: var MsgReader) = dec d.depth
+func openMap*(d: var MsgReader): ContainerSize {.raises: SerdeFailure.} = ExactCount(length: d.container(pairsOfValues))
+func nextKey*(d: var MsgReader; index: PairPosition; count: ContainerSize): bool {.raises: SerdeFailure.} = int(index) <
+    count.exactSize()
+func nextValue*(d: var MsgReader; index: PairPosition) = discard
+func closeMap*(d: var MsgReader) = dec d.depth
+func namedFields*(d: MsgReader) = discard
 
-proc openRecord*(d: var MsgReader) {.raises: SerdeFailure.} =
-  let n = d.openMap()
-  d.records[d.depth-1] = n
-proc nextField*(d: var MsgReader; index, count: int): FieldKey {.raises: SerdeFailure.} =
-  if index == d.records[d.depth-1]: return NoField()
+func recordSlot(d: MsgReader): int {.inline, raises: SerdeFailure,
+    ensures: result >= 0 and result < MaxDepth.} =
+  let index = d.depth - 1
+  if index < 0 or index >= MaxDepth: reject(invalidValue, "outside record")
+  result = index
+
+func openRecord*(d: var MsgReader) {.raises: SerdeFailure.} =
+  let n = d.container(pairsOfValues)
+  d.records[d.recordSlot()] = n
+proc nextField*(d: var MsgReader; index: RecordPosition; count: int): FieldKey {.raises: SerdeFailure.} =
+  if int(index) == d.records[d.recordSlot()]: return NoField()
   result = ByName(name: d.readString())
-proc nextKnownField*(d: var MsgReader; index: int; names: openArray[string]): FieldKey {.raises: SerdeFailure.} =
-  if index == d.records[d.depth-1]: return NoField()
+proc nextKnownField*(d: var MsgReader; index: RecordPosition; names: openArray[
+    string]): KnownKey {.raises: SerdeFailure.} =
+  if int(index) == d.records[d.recordSlot()]: return KnownEnd()
   let part = d.text()
-  result = matchField(d.input.chars.slice(part), names)
-proc closeRecord*(d: var MsgReader) = d.closeMap()
+  result = matchField(d.view.bytes.chars.slice(part), names)
+func closeRecord*(d: var MsgReader) = d.closeMap()
 
-proc extHeader*(d: var MsgReader): tuple[code: int8; size: int] {.raises: SerdeFailure.} =
+func extHeader*(d: var MsgReader): tuple[code: int8; size: int] {.raises: SerdeFailure.} =
   let m = d.tag()
   var n = 0
   case m
   of 0xd4..0xd8: n = 1 shl (int(m)-0xd4)
   of 0xc7..0xc9: n = d.length(1 shl (int(m)-0xc7))
   else: reject(wrongType, "expected extension")
-  if n > d.limits.maxBinaryBytes: reject(outOfRange, "extension byte limit exceeded")
-  let code = cast[int8](uint8(d.word(1)))
-  if n > d.input.len-d.pos: reject(invalidSyntax, "truncated extension")
+  if n > d.view.budget.maxBinaryBytes: reject(outOfRange, "extension byte limit exceeded")
+  let code = int8(d.signedWord(1))
+  if n > d.view.bytes.len-d.pos: reject(invalidSyntax, "truncated extension")
   result = (code: code, size: n)
 
-proc timestampBody*(d: var MsgReader; n: int): Timestamp {.raises: SerdeFailure.} =
+func timestampBody*(d: var MsgReader; n: int): Timestamp {.raises: SerdeFailure.} =
   case n
   of 4: result = Timestamp(seconds: int64(d.word(4)))
   of 8:
@@ -212,19 +245,19 @@ proc timestampBody*(d: var MsgReader; n: int): Timestamp {.raises: SerdeFailure.
     result = Timestamp(seconds: int64(x and 0x3ffffffff'u64), nanoseconds: uint32(x shr 34))
   of 12:
     let ns = uint32(d.word(4))
-    result = Timestamp(seconds: cast[int64](d.word(8)), nanoseconds: ns)
+    result = Timestamp(seconds: d.signedWord(8), nanoseconds: ns)
   else: reject(invalidValue, "bad timestamp size")
   checkNanos(result.nanoseconds)
 
 proc extBody*(d: var MsgReader; code: int8; n: int): Extension {.raises: SerdeFailure.} =
   let part = d.take(n)
-  result = Extension(code: code, data: @(d.input.slice(part)))
+  result = Extension(code: code, data: @(d.view.bytes.slice(part)))
 
 proc deserialize*(d: var MsgReader; t: typedesc[Extension]): Extension {.raises: SerdeFailure.} =
   let ext = d.extHeader()
   if ext.code == -1: reject(wrongType, "use Timestamp for type -1")
   result = d.extBody(ext.code, ext.size)
-proc deserialize*(d: var MsgReader; t: typedesc[Timestamp]): Timestamp {.raises: SerdeFailure.} =
+func deserialize*(d: var MsgReader; t: typedesc[Timestamp]): Timestamp {.raises: SerdeFailure.} =
   let ext = d.extHeader()
   if ext.code != -1: reject(wrongType, "expected timestamp")
   result = d.timestampBody(ext.size)
@@ -243,33 +276,39 @@ proc skipValue*(d: var MsgReader) {.raises: SerdeFailure.} =
     if ext.code == -1: discard d.timestampBody(ext.size)
     else: discard d.take(ext.size)
   of mpArray:
-    let n = d.openSeq()
+    let n = d.openSeq().exactSize()
     for i in 0 ..< n: d.skipValue()
     d.closeSeq()
   of mpMap:
-    let n = d.openMap()
+    let n = d.openMap().exactSize()
     for i in 0 ..< n:
       d.skipValue()
       d.skipValue()
     d.closeMap()
 
-proc finishRead*(d: var MsgReader) {.raises: SerdeFailure.} =
+func finishRead*(d: var MsgReader) {.raises: SerdeFailure.} =
   if d.depth != 0: reject(invalidSyntax, "unfinished container")
-  if d.pos != d.input.len: reject(trailingData, "trailing MessagePack data")
+  if d.pos != d.view.bytes.len: reject(trailingData, "trailing MessagePack data")
 
 proc fromMsgPack*[T: Deserializable[MsgReader]](input: openArray[byte]; t: typedesc[T];
-    limits = DefaultDecodeLimits): T {.untyped,
-    raises: SerdeFailure.} =
+    limits = DefaultDecodeLimits): T {.raises: SerdeFailure.} =
   ## Decode one complete value. All returned strings and sequences are owned.
-  var d: MsgReader
-  initReader(d, input, limits, false)
-  result = closed(decode[MsgReader, T])(d, T)
+  var d = reader(input, limits)
+  let value = deserialize(d, T)
+  d.finishRead()
+  result = ensureMove(value)
+
+# Select the library constructor before introducing the model's overloads.
+type Wrap[T] = proc(input: openArray[byte]; value: sink T): Borrowed[T, byte] {.nimcall.}
+func document[T](): Wrap[T] {.inline.} = sersir.borrowed[byte, T]
 
 proc fromMsgPackBorrowed*[T: Deserializable[MsgReader]](input: openArray[byte]; t: typedesc[T];
     limits = DefaultDecodeLimits): Borrowed[T,
-    byte] {.untyped, raises: SerdeFailure.} =
+    byte] {.raises: SerdeFailure.} =
   ## Keep a single borrow of the input, even for nested text and binary fields.
   # Construct in the adapter, not in the caller's default(T) scope.
-  var d: MsgReader
-  initReader(d, input, limits, true)
-  result = closed(decodeBorrowed[byte, MsgReader, T])(input, d, T)
+  var d = reader(input, limits)
+  d.lend = true
+  let value = deserialize(d, T)
+  d.finishRead()
+  result = document[T]()(input, ensureMove(value))
