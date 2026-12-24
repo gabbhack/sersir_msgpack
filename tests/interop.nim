@@ -1,4 +1,4 @@
-## Run in a fresh directory with tests/interop.sh (or the optional live reference).
+## Run in a fresh directory with tests/interop.sh.
 import checkcalls
 import std/[syncio, assertions]
 import sersir
@@ -17,6 +17,10 @@ proc exchange() {.raises.} =
   var buf = newSeq[byte](input.len)
   for i, c in input: buf[i] = byte(c)
   let root = must(fromMsgPack(buf, Value))
+  case root
+  of ArrayValue(values):
+    if values.len != 144: panic "incomplete external fixture set"
+  else: panic "expected an array of independent reference values"
   writeFile("returned.msgpack", must(toMsgPack(root)))
   let event = Event(time: Timestamp(seconds: -7, nanoseconds: 999999999),
     id: high(uint64), name: "✈\0Мир", raw: @[0'u8, 193, 255],

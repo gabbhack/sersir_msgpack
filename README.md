@@ -173,7 +173,7 @@ beside this repository and run from the adapter root:
 ```sh
 export SERSIR=../sersir NIMONY=../nimony/bin/nimony
 "$SERSIR/tools/ci.sh" test .
-"$SERSIR/tools/ci.sh" bench .
+"$SERSIR/tools/ci.sh" bench .  # manual only, on a stable host
 ```
 
 `tests/check.sh` runs `check`, both backends in debug and release, and compile-time
