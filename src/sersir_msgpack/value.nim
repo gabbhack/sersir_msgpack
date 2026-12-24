@@ -1,4 +1,5 @@
 ## Opt-in owned tree. Maps keep arbitrary keys, order and duplicates.
+{.feature: "staticContracts".}
 import sersir
 import sersir_msgpack/[wire, reader, writer]
 

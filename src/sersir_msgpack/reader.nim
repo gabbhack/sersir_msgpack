@@ -1,4 +1,5 @@
 ## Checked reader over a stable byte slice. No input-sized scratch buffer.
+{.feature: "staticContracts".}
 import sersir
 import sersir/keys
 import sersir_msgpack/wire
@@ -33,7 +34,7 @@ func reader*(input: openArray[byte]; limits: DecodeLimits): MsgReader {.raises: 
 func position*(d: MsgReader): int = d.pos
 
 func peek(d: MsgReader): byte {.raises: SerdeFailure.} =
-  if d.pos >= d.input.len: reject(invalidSyntax, "truncated MessagePack")
+  if d.pos < 0 or d.pos >= d.input.len: reject(invalidSyntax, "truncated MessagePack")
   result = d.input[d.pos]
   if result == 0xc1: reject(invalidSyntax, "reserved MessagePack marker")
 
@@ -57,11 +58,14 @@ func tag(d: var MsgReader): byte {.raises: SerdeFailure.} =
   inc d.pos
 
 func word(d: var MsgReader; width: int): uint64 {.raises: SerdeFailure.} =
-  if width > d.input.len - d.pos: reject(invalidSyntax, "truncated number")
+  let start = d.pos
+  if start < 0 or width < 0 or width > d.input.len - start: reject(invalidSyntax, "truncated number")
+  let stop = start + width
+  if stop > d.input.len: reject(invalidSyntax, "truncated number")
   result = 0
-  for i in 0 ..< width:
-    result = (result shl 8) or uint64(d.input[d.pos])
-    inc d.pos
+  for i in start ..< stop:
+    result = (result shl 8) or uint64(d.input[i])
+  d.pos = stop
 
 func length(d: var MsgReader; width: int): int {.raises: SerdeFailure.} =
   let n = d.word(width)
@@ -165,38 +169,50 @@ proc applyChars*[R](d: var MsgReader;
   let part = d.text()
   result = consume(d.input.chars.slice(part))
 
-func container(d: var MsgReader; fixed, long, arity: int): int {.raises: SerdeFailure.} =
+type ContainerKind = enum elements, pairsOfValues
+
+func container(d: var MsgReader; kind: ContainerKind): int {.raises: SerdeFailure.} =
   if d.depth >= min(MaxDepth, d.limits.maxDepth): reject(outOfRange, "container depth exceeded")
+  let fixed = if kind == elements: 0x90 else: 0x80
+  let long = if kind == elements: 0xdc else: 0xde
   let m = int(d.tag())
   if m >= fixed and m < fixed+16: result = m-fixed
   elif m == long: result = d.length(2)
   elif m == long+1: result = d.length(4)
-  elif arity == 1: reject(wrongType, "expected array")
+  elif kind == elements: reject(wrongType, "expected array")
   else: reject(wrongType, "expected map")
   if result > d.limits.maxItems or result > d.limits.maxTotalItems:
     reject(outOfRange, "container item limit exceeded")
   # At least one marker byte per child, even for nil and empty strings.
-  if result > (d.input.len - d.pos) div arity: reject(invalidSyntax, "truncated container")
+  let remaining = d.input.len - d.pos
+  let capacity = if kind == elements: remaining else: remaining div 2
+  if result > capacity: reject(invalidSyntax, "truncated container")
   d.limits.maxTotalItems -= result
   inc d.depth
 
-func openSeq*(d: var MsgReader): int {.raises: SerdeFailure.} = d.container(0x90, 0xdc, 1)
+func openSeq*(d: var MsgReader): int {.raises: SerdeFailure.} = d.container(elements)
 func nextElement*(d: var MsgReader; index, count: int): bool = index < count
 func closeSeq*(d: var MsgReader) = dec d.depth
-func openMap*(d: var MsgReader): int {.raises: SerdeFailure.} = d.container(0x80, 0xde, 2)
+func openMap*(d: var MsgReader): int {.raises: SerdeFailure.} = d.container(pairsOfValues)
 func nextKey*(d: var MsgReader; index, count: int): bool = index < count
 func nextValue*(d: var MsgReader; index: int) = discard
 func closeMap*(d: var MsgReader) = dec d.depth
 func namedFields*(d: MsgReader) = discard
 
+func recordSlot(d: MsgReader): int {.inline, raises: SerdeFailure,
+    ensures: result >= 0 and result < MaxDepth.} =
+  let index = d.depth - 1
+  if index < 0 or index >= MaxDepth: reject(invalidValue, "outside record")
+  result = index
+
 func openRecord*(d: var MsgReader) {.raises: SerdeFailure.} =
   let n = d.openMap()
-  d.records[d.depth-1] = n
+  d.records[d.recordSlot()] = n
 proc nextField*(d: var MsgReader; index, count: int): FieldKey {.raises: SerdeFailure.} =
-  if index == d.records[d.depth-1]: return NoField()
+  if index == d.records[d.recordSlot()]: return NoField()
   result = ByName(name: d.readString())
 proc nextKnownField*(d: var MsgReader; index: int; names: openArray[string]): FieldKey {.raises: SerdeFailure.} =
-  if index == d.records[d.depth-1]: return NoField()
+  if index == d.records[d.recordSlot()]: return NoField()
   let part = d.text()
   result = matchField(d.input.chars.slice(part), names)
 func closeRecord*(d: var MsgReader) = d.closeMap()

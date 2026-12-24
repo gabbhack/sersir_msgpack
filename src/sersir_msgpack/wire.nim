@@ -1,4 +1,5 @@
 ## MessagePack-specific primitives. Integers and lengths are big-endian.
+{.feature: "staticContracts".}
 import sersir
 import sersir/binary
 export binary
