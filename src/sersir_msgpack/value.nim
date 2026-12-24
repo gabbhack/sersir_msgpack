@@ -36,10 +36,10 @@ proc serialize*(s: var MsgWriter; x: Value) {.raises: SerdeFailure.} =
     for i, pair in entries:
       atPath($i):
         atPath("key"):
-          s.writeKey(i)
+          s.writeKey(PairPosition(i))
           serialize(s, pair[0])
         atPath("value"):
-          s.writeValue(i)
+          s.writeValue(PairPosition(i))
           serialize(s, pair[1])
     s.endMap()
 
@@ -61,7 +61,7 @@ proc deserialize*(d: var MsgReader; t: typedesc[Value]): Value {.raises: SerdeFa
     else: result = ExtValue(extension: d.extBody(ext.code, ext.size))
   of mpArray: result = ArrayValue(items: deserialize(d, seq[Value]))
   of mpMap:
-    let n = d.openMap()
+    let n = d.openMap().exactSize()
     var entries: seq[(Value, Value)] = @[]
     for i in 0 ..< n:
       atPath($i):

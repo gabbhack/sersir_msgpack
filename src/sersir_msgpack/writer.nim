@@ -154,15 +154,15 @@ func beginContainer(s: var MsgWriter; n, fixed, long: int) {.raises: SerdeFailur
   else: s.size(n, 0, long)
 
 func beginSeq*(s: var MsgWriter; count: int) {.raises: SerdeFailure.} = s.beginContainer(count, 0x90, 0xdc)
-func writeElement*(s: var MsgWriter; index: int) = discard
+func writeElement*(s: var MsgWriter; index: ElementPosition) = discard
 func endSeq*(s: var MsgWriter) = dec s.depth
 func beginMap*(s: var MsgWriter; count: int) {.raises: SerdeFailure.} = s.beginContainer(count, 0x80, 0xde)
-func writeKey*(s: var MsgWriter; index: int) = discard
-func writeValue*(s: var MsgWriter; index: int) = discard
+func writeKey*(s: var MsgWriter; index: PairPosition) = discard
+func writeValue*(s: var MsgWriter; index: PairPosition) = discard
 func endMap*(s: var MsgWriter) = dec s.depth
 func namedFields*(s: MsgWriter) = discard
 func beginRecord*(s: var MsgWriter; count: int) {.raises: SerdeFailure.} = s.beginMap(count)
-func writeField*(s: var MsgWriter; index: int; name: string) {.raises: SerdeFailure.} = s.writeString(name)
+func writeField*(s: var MsgWriter; index: RecordPosition; name: string) {.raises: SerdeFailure.} = s.writeString(name)
 func endRecord*(s: var MsgWriter) = s.endMap()
 
 func finishWrite*(s: var MsgWriter): seq[byte] {.raises: SerdeFailure.} =
