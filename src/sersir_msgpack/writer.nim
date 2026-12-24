@@ -64,7 +64,7 @@ proc writeInt*(s: var MsgWriter; x: int64) =
     s.token(0xd3)
     s.word(cast[uint64](x), 8)
 
-proc writeFloat*[F: SomeFloat](s: var MsgWriter; x: F) {.untyped.} =
+proc writeFloat*[F: SomeFloat](s: var MsgWriter; x: F) =
   when F is float32:
     s.token(0xca)
     s.word(uint64(cast[uint32](x)), 4)
@@ -159,29 +159,33 @@ proc finishWrite*(s: var MsgWriter): seq[byte] {.raises: SerdeFailure.} =
   if s.depth != 0 or s.pendingSome or s.buf.len == 0: reject(invalidValue, "incomplete message")
   result = move(s.buf)
 
-proc toMsgPack*[T: Serializable[MsgWriter]](value: T): seq[byte] {.untyped, raises: SerdeFailure.} =
+proc toMsgPack*[T: Serializable[MsgWriter]](value: T): seq[byte] {.raises: SerdeFailure.} =
   ## Encode one owned value. Return no partial output on failure.
   var s = writer()
-  result = closed(encode[seq[byte], MsgWriter, T])(s, value)
+  serialize(s, value)
+  result = s.finishWrite()
 
-proc toMsgPack*[T: Serializable[MsgWriter]](doc: Borrowed[T, byte]): seq[byte] {.untyped, raises: SerdeFailure.} =
+proc toMsgPack*[T: Serializable[MsgWriter]](doc: Borrowed[T, byte]): seq[byte] {.raises: SerdeFailure.} =
   ## Resolve binary and text spans relative to the original document.
   var s = boundWriter(doc.source)
-  result = closed(encode[seq[byte], MsgWriter, T])(s, doc.value)
+  serialize(s, doc.value)
+  result = s.finishWrite()
 
 proc reuse(s: var MsgWriter; output: var seq[byte]) =
   output.setLen(0)
   swap(s.buf, output)
 
-proc toMsgPackInto*[T: Serializable[MsgWriter]](output: var seq[byte]; value: T) {.untyped, raises: SerdeFailure.} =
+proc toMsgPackInto*[T: Serializable[MsgWriter]](output: var seq[byte]; value: T) {.raises: SerdeFailure.} =
   ## Replace a separate output buffer. A failed write leaves it empty.
   var s = writer()
   s.reuse(output)
-  output = closed(encode[seq[byte], MsgWriter, T])(s, value)
+  serialize(s, value)
+  output = s.finishWrite()
 
 proc toMsgPackInto*[T: Serializable[MsgWriter]](output: var seq[byte]; doc: Borrowed[T, byte])
-    {.untyped, raises: SerdeFailure.} =
+    {.raises: SerdeFailure.} =
   ## Resolve spans in the document and reuse a separate output buffer.
   var s = boundWriter(doc.source)
   s.reuse(output)
-  output = closed(encode[seq[byte], MsgWriter, T])(s, doc.value)
+  serialize(s, doc.value)
+  output = s.finishWrite()
