@@ -12,7 +12,7 @@ type
     b: Box[B]
   Row[T, B] {.serde(denyUnknownFields).} = object
     data {.flatten.}: Data[T, B]
-    tag: Opt[int]
+    tag {.defaultValue.}: Opt[int]
 
 let wire = @[0x84'u8, 162, 105, 100, 7, 161, 116, 161, 97, 161, 98, 196, 2, 0, 255, 163, 116, 97, 103, 192]
 let alias = [0x83'u8, 161, 98, 196, 2, 0, 255, 161, 116, 161, 97, 161, 120, 7]
