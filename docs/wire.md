@@ -46,8 +46,8 @@ It preserves semantics, not arbitrary marker choices.
   `maxBinaryBytes` covers each bin or ext payload, including timestamps.
   `maxInputBytes` covers the entire supplied slice, including prefixes.
   The resulting heap size depends on the model, codecs and allocator.
-- `{.serde.}` and `deriveSerde` skip unknown values without a tree unless
-  `denyUnknownFields` is set. Known names match directly against input slices.
+- Grouped owner markers (`{.serde(...).}`, `{.deserialize(...).}`) skip unknown
+  values without a tree unless `denyUnknownFields` is set. Known names match directly against input slices.
   Errors use RFC 6901 escaping for field names and string keys, indices for
   arrays and `/i/key` or `/i/value` for other map entries.
 - A single immutable input backs text and byte spans. [wire.nim](../src/sersir_msgpack/wire.nim)
