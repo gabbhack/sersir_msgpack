@@ -131,8 +131,7 @@ func readFloat*[F: SomeFloat](d: var MsgReader; t: typedesc[F]): F {.raises: Ser
 
 func take(d: var MsgReader; n: int): ByteSpan {.raises: SerdeFailure.} =
   if n > d.view.budget.maxBinaryBytes: reject(outOfRange, "binary byte limit exceeded")
-  result = span(d.view.bytes, d.pos, n)
-  d.pos += n
+  result = takeBytes(d.view.bytes, d.pos, n)
 
 func binary(d: var MsgReader): ByteSpan {.raises: SerdeFailure.} =
   let m = d.tag()
