@@ -1,3 +1,18 @@
+# 1.0.0 · Protocol 4
+
+- Require Sersir Protocol 4 (`NamedLayout`, `NamedField`, single `nextMatchedField`).
+  Upgrade the core and adapter together.
+- Split exact MessagePack marker probing (`peekMsgKind: MsgKind`, used by `skipValue`
+  and `sersir_msgpack/value`) from protocol `KindReader.peekKind: ValueKind`
+  (`vkNumber`, `vkBytes`, `vkExtension`, reserved `0xc1` -> `invalidSyntax`).
+- Eliminate heap string allocations for silently skipped unknown keys in
+  `nextMatchedField` (`0` allocations on `Row` and `Empty`) and add bounded `fixstr`
+  expected-key hint fast path.
+- Adopt shared `sersir/binary.takeBytes` length-check helper while keeping MessagePack
+  cursor, budgets, big-endian decoding and extensions separate.
+- Add standalone Pnak verification (`tests/pnak.sh`, `tests/installed.nim`) and
+  pinned CI step.
+
 # Unreleased
 
 - Require Sersir Protocol 3. Upgrade the core and adapter together. Live
