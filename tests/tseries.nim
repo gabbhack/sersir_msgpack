@@ -19,7 +19,7 @@ proc run() {.raises: SerdeFailure.} =
   d.finishRead()
   let frames = @[0xa1'u8, 97, 0x91, 63, 0xc3]
   var state = reader(frames)
-  assert state.peekKind() == mpString and state.position == 0
+  assert state.peekMsgKind() == mpString and state.peekKind() == vkString and state.position == 0
   assert deserialize(state, string) == "a" and state.position == 2
   state.skipValue()
   assert state.position == 4 and deserialize(state, bool)
