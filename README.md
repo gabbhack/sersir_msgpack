@@ -3,7 +3,7 @@
 **[1.0.0-rc](sersir_msgpack.nimble)** · [MIT](LICENSE)
 
 [MessagePack](https://github.com/msgpack/msgpack/blob/master/spec.md) for
-Sersir on **Nimony 0.6.5** (Protocol 3). Decode typed values directly from `openArray[byte]`.
+Sersir on **Nimony 0.6.5** (Protocol 4). Decode typed values directly from `openArray[byte]`.
 No mandatory tree, I/O layer or dependency on another adapter.
 
 ## Install
@@ -60,7 +60,7 @@ Message calls return values directly. Propagate `{.raises: SerdeFailure.}`
 or catch it and call `diagnostic(failure)` for an owned kind, message and path.
 The adapter does not export the error kind names. For comparisons like
 `diagnostic(failure).kind == trailingData`, also `import sersir/protocol`
-(or `import sersir` for models). The adapter checks Protocol 3 at import.
+(or `import sersir` for models). The adapter checks Protocol 4 at import.
 
 ## Reuse output storage
 
