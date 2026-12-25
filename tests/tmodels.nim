@@ -42,9 +42,8 @@ assert badKey.kind == wrongType
 let bad = rejected(fromMsgPack([0x81'u8, 0xa1, 121, 0xa1, 255], Packet))
 assert bad.kind == invalidSyntax and bad.path == "/y"
 
-type Plain {.denyUnknownFields.} = object
+type Plain {.serde(denyUnknownFields).} = object
   x: int
-deriveSerde(Plain)
 assert rejected(fromMsgPack(extra, Plain)).kind == unknownField
 assert must(toMsgPack(Plain(x: 1))) == @[0x81'u8, 161, 120, 1]
 
@@ -61,20 +60,18 @@ try:
 except SerdeFailure as failure: panic diagnostic(failure).message
 
 type
-  Open = object
+  Open {.deserialize.} = object
     x: int
   Strict {.serde(denyUnknownFields).} = object
     x: int
-deriveDeserialize(Open)
 assert must(fromMsgPack(extra, Open)).x == 7
 let denied = rejected(fromMsgPack(extra, Strict))
 assert denied.kind == unknownField and denied.path == "/y"
 assert rejected(fromMsgPack([0x81'u8, 0xa1, 121, 0xa1, 255], Open)).kind == invalidSyntax
 
 # {"id": [1], "old": 2}: both spellings address one excluded field.
-type Excluded {.denyUnknownFields.} = object
+type Excluded {.deserialize(denyUnknownFields).} = object
   id {.skipDeserializing, aliases("old").}: int
-deriveDeserialize(Excluded)
 let twice = [0x82'u8, 0xa2, 105, 100, 0x91, 1, 0xa3, 111, 108, 100, 2]
 let skipped = rejected(fromMsgPack(twice, Excluded))
 assert skipped.kind == duplicateField and skipped.path == "/old"
