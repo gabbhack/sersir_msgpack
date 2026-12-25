@@ -204,7 +204,7 @@ func nextKey*(d: var MsgReader; index: PairPosition; count: ContainerSize): bool
     count.exactSize()
 func nextValue*(d: var MsgReader; index: PairPosition) = discard
 func closeMap*(d: var MsgReader) = dec d.depth
-func namedFields*(d: MsgReader) = discard
+func recordMode*(d: MsgReader): NamedLayout = NamedLayout()
 
 func recordSlot(d: MsgReader): int {.inline, raises: SerdeFailure,
     ensures: result >= 0 and result < MaxDepth.} =
@@ -215,14 +215,24 @@ func recordSlot(d: MsgReader): int {.inline, raises: SerdeFailure,
 func openRecord*(d: var MsgReader) {.raises: SerdeFailure.} =
   let n = d.container(pairsOfValues)
   d.records[d.recordSlot()] = n
-proc nextField*(d: var MsgReader; index: RecordPosition; count: int): FieldKey {.raises: SerdeFailure.} =
-  if int(index) == d.records[d.recordSlot()]: return NoField()
+proc nextField*(d: var MsgReader; index: RecordPosition; count: int): NamedField {.raises: SerdeFailure.} =
+  if int(index) == d.records[d.recordSlot()]: return NameEnd()
   result = ByName(name: d.readString())
-proc nextKnownField*(d: var MsgReader; index: RecordPosition; names: openArray[
-    string]): KnownKey {.raises: SerdeFailure.} =
-  if int(index) == d.records[d.recordSlot()]: return KnownEnd()
+
+func ownedKey(chars: openArray[char]): string =
+  result = ""
+  result.add chars
+
+proc nextMatchedField*(d: var MsgReader; index: RecordPosition; names: openArray[string]; expected: SpellingHint;
+    plan: openArray[KeyPlanEntry]; canSkip: bool): MatchedField {.raises: SerdeFailure.} =
+  if int(index) == d.records[d.recordSlot()]: return MatchEnd()
   let part = d.text()
-  result = matchField(d.view.bytes.chars.slice(part), names)
+  let hit = matchKey(d.view.bytes.chars.slice(part), names, plan)
+  if hit.found: return MatchHit(spelling: hit.id)
+  if canSkip:
+    atPath(ownedKey(d.view.bytes.chars.slice(part))): d.skipValue()
+    return MatchSkipped()
+  result = MatchUnknown(name: ownedKey(d.view.bytes.chars.slice(part)))
 func closeRecord*(d: var MsgReader) = d.closeMap()
 
 func extHeader*(d: var MsgReader): tuple[code: int8; size: int] {.raises: SerdeFailure.} =
