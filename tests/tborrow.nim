@@ -13,7 +13,7 @@ proc textAddr[D: Deserializer](d: var D): uint {.raises: SerdeFailure.} = d.read
 proc binaryAddr[D: Deserializer](d: var D): uint {.raises: SerdeFailure.} = d.readByteSlice(firstByte)
 
 type
-  Capture {.serde.} = object
+  Capture {.deserialize.} = object
     t {.deserializeWith(textAddr).}: uint
     b {.deserializeWith(binaryAddr).}: uint
     id: int
