@@ -29,4 +29,7 @@ jobs:
       - uses: ./sersir/.github/actions/nimony
         with:
           track: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'latest' || 'pinned' }}
+      - name: Check adapter-first Pnak installation
+        if: github.event_name == 'pull_request' || github.event_name == 'push'
+        run: sersir_msgpack/tests/pnak.sh
       - run: sersir/tools/ci.sh test sersir_msgpack
