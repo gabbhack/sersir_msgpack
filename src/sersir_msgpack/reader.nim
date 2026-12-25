@@ -43,8 +43,8 @@ func peek(d: MsgReader): byte {.raises: SerdeFailure.} =
   result = d.view.bytes[d.pos]
   if result == 0xc1: reject(invalidSyntax, "reserved MessagePack marker")
 
-func peekKind*(d: MsgReader): MsgKind {.raises: SerdeFailure.} =
-  ## Inspect the next marker without consuming it. Only markers reserve 0xc1.
+func peekMsgKind*(d: MsgReader): MsgKind {.raises: SerdeFailure.} =
+  ## Inspect the exact MessagePack marker class without consuming it. Only markers reserve 0xc1.
   case d.peek()
   of 0..127, 0xcc..0xcf: result = mpUnsigned
   of 0xe0..0xff, 0xd0..0xd3: result = mpSigned
@@ -57,6 +57,18 @@ func peekKind*(d: MsgReader): MsgKind {.raises: SerdeFailure.} =
   of 0xca: result = mpFloat32
   of 0xcb: result = mpFloat64
   else: result = mpExt
+
+func peekKind*(d: var MsgReader): ValueKind {.raises: SerdeFailure.} =
+  ## Protocol `KindReader` lookahead without consuming the next marker.
+  case d.peekMsgKind()
+  of mpNil: result = vkNull
+  of mpBool: result = vkBool
+  of mpUnsigned, mpSigned, mpFloat32, mpFloat64: result = vkNumber
+  of mpString: result = vkString
+  of mpBinary: result = vkBytes
+  of mpArray: result = vkArray
+  of mpMap: result = vkObject
+  of mpExt: result = vkExtension
 
 func tag(d: var MsgReader): byte {.raises: SerdeFailure.} =
   result = d.peek()
@@ -274,7 +286,7 @@ func deserialize*(d: var MsgReader; t: typedesc[Timestamp]): Timestamp {.raises:
 
 proc skipValue*(d: var MsgReader) {.raises: SerdeFailure.} =
   ## Consume one complete value, including arbitrary map keys. No tree or copy.
-  case d.peekKind()
+  case d.peekMsgKind()
   of mpNil, mpBool: inc d.pos
   of mpSigned: discard d.readInt()
   of mpUnsigned: discard d.readUInt()

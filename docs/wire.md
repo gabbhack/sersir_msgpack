@@ -58,7 +58,7 @@ It preserves semantics, not arbitrary marker choices.
 ## Incremental use
 
 Import `sersir`, `sersir/series` and `sersir_msgpack/[reader, writer]`.
-`reader(bytes)` exposes `peekKind()`, `position`, `skipValue()` and ordinary
+`reader(bytes)` exposes `peekKind()`, `peekMsgKind()`, `position`, `skipValue()` and ordinary
 `deserialize` operations. `reader(bytes, limits)` validates the policy and
 slice length immediately. Successive values share the budget. Read before `finishRead()` to
 parse a concatenated buffer. `readSeries` consumes array items one at a time;
