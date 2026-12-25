@@ -235,12 +235,34 @@ func ownedKey(chars: openArray[char]): string =
   result = ""
   result.add chars
 
+func expectedMsgKey(d: var MsgReader; names: openArray[string]; hint: SpellingHint): bool {.inline,
+    raises: SerdeFailure.} =
+  when defined(sersirNoKeyHint):
+    return false
+  else:
+    # Only ASCII identifiers carry hints. Match fixstr (1..31 bytes) directly
+    # without re-running UTF-8 validation; fall back for str8/16/32 or misses.
+    if not hint.found or names.len == 0 or d.pos < 0 or d.pos >= d.view.bytes.len: return false
+    let i = checkedSpelling(hint.id, names.len)
+    let n = names[i].len
+    if n == 0 or n > 31: return false
+    if d.view.bytes[d.pos] != byte(0xa0 + n): return false
+    if n > d.view.bytes.len - d.pos - 1: return false
+    if d.view.bytes.chars.toOpenArray(d.pos + 1, d.pos + n) == names[i].toOpenArray():
+      if n > d.view.budget.maxStringBytes: reject(outOfRange, "string byte limit exceeded")
+      d.pos += 1 + n
+      return true
+    result = false
+
 proc nextMatchedField*(d: var MsgReader; index: RecordPosition; names: openArray[string]; expected: SpellingHint;
     plan: openArray[KeyPlanEntry]; canSkip: bool): MatchedField {.raises: SerdeFailure.} =
   if int(index) == d.records[d.recordSlot()]: return MatchEnd()
+  if d.expectedMsgKey(names, expected):
+    return MatchHit(spelling: expected.id)
   let part = d.text()
-  let hit = matchKey(d.view.bytes.chars.slice(part), names, plan)
-  if hit.found: return MatchHit(spelling: hit.id)
+  if names.len != 0:
+    let hit = matchKey(d.view.bytes.chars.slice(part), names, plan)
+    if hit.found: return MatchHit(spelling: hit.id)
   if canSkip:
     atPath(ownedKey(d.view.bytes.chars.slice(part))): d.skipValue()
     return MatchSkipped()
