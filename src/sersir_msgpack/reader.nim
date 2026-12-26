@@ -43,8 +43,8 @@ func peek(d: MsgReader): byte {.raises: SerdeFailure.} =
   result = d.view.bytes[d.pos]
   if result == 0xc1: reject(invalidSyntax, "reserved MessagePack marker")
 
-func peekKind*(d: MsgReader): MsgKind {.raises: SerdeFailure.} =
-  ## Inspect the next marker without consuming it. Only markers reserve 0xc1.
+func peekMsgKind*(d: MsgReader): MsgKind {.raises: SerdeFailure.} =
+  ## Inspect the exact MessagePack marker class without consuming it. Only markers reserve 0xc1.
   case d.peek()
   of 0..127, 0xcc..0xcf: result = mpUnsigned
   of 0xe0..0xff, 0xd0..0xd3: result = mpSigned
@@ -57,6 +57,18 @@ func peekKind*(d: MsgReader): MsgKind {.raises: SerdeFailure.} =
   of 0xca: result = mpFloat32
   of 0xcb: result = mpFloat64
   else: result = mpExt
+
+func peekKind*(d: var MsgReader): ValueKind {.raises: SerdeFailure.} =
+  ## Protocol `KindReader` lookahead without consuming the next marker.
+  case d.peekMsgKind()
+  of mpNil: result = vkNull
+  of mpBool: result = vkBool
+  of mpUnsigned, mpSigned, mpFloat32, mpFloat64: result = vkNumber
+  of mpString: result = vkString
+  of mpBinary: result = vkBytes
+  of mpArray: result = vkArray
+  of mpMap: result = vkObject
+  of mpExt: result = vkExtension
 
 func tag(d: var MsgReader): byte {.raises: SerdeFailure.} =
   result = d.peek()
@@ -131,8 +143,7 @@ func readFloat*[F: SomeFloat](d: var MsgReader; t: typedesc[F]): F {.raises: Ser
 
 func take(d: var MsgReader; n: int): ByteSpan {.raises: SerdeFailure.} =
   if n > d.view.budget.maxBinaryBytes: reject(outOfRange, "binary byte limit exceeded")
-  result = span(d.view.bytes, d.pos, n)
-  d.pos += n
+  result = takeBytes(d.view.bytes, d.pos, n)
 
 func binary(d: var MsgReader): ByteSpan {.raises: SerdeFailure.} =
   let m = d.tag()
@@ -204,7 +215,7 @@ func nextKey*(d: var MsgReader; index: PairPosition; count: ContainerSize): bool
     count.exactSize()
 func nextValue*(d: var MsgReader; index: PairPosition) = discard
 func closeMap*(d: var MsgReader) = dec d.depth
-func namedFields*(d: MsgReader) = discard
+func recordMode*(d: MsgReader): NamedLayout = NamedLayout()
 
 func recordSlot(d: MsgReader): int {.inline, raises: SerdeFailure,
     ensures: result >= 0 and result < MaxDepth.} =
@@ -215,14 +226,46 @@ func recordSlot(d: MsgReader): int {.inline, raises: SerdeFailure,
 func openRecord*(d: var MsgReader) {.raises: SerdeFailure.} =
   let n = d.container(pairsOfValues)
   d.records[d.recordSlot()] = n
-proc nextField*(d: var MsgReader; index: RecordPosition; count: int): FieldKey {.raises: SerdeFailure.} =
-  if int(index) == d.records[d.recordSlot()]: return NoField()
+proc nextField*(d: var MsgReader; index: RecordPosition; count: int): NamedField {.raises: SerdeFailure.} =
+  if int(index) == d.records[d.recordSlot()]: return NameEnd()
   result = ByName(name: d.readString())
-proc nextKnownField*(d: var MsgReader; index: RecordPosition; names: openArray[
-    string]): KnownKey {.raises: SerdeFailure.} =
-  if int(index) == d.records[d.recordSlot()]: return KnownEnd()
+
+func ownedKey(chars: openArray[char]): string =
+  result = ""
+  result.add chars
+
+func expectedMsgKey(d: var MsgReader; names: openArray[string]; hint: SpellingHint): bool {.inline,
+    raises: SerdeFailure.} =
+  when defined(sersirNoKeyHint):
+    return false
+  else:
+    # Only ASCII identifiers carry hints. Match fixstr (1..31 bytes) directly
+    # without re-running UTF-8 validation; fall back for str8/16/32 or misses.
+    if not hint.found or names.len == 0 or d.pos < 0 or d.pos >= d.view.bytes.len: return false
+    let i = checkedSpelling(hint.id, names.len)
+    let n = names[i].len
+    if n == 0 or n > 31: return false
+    if d.view.bytes[d.pos] != byte(0xa0 + n): return false
+    if n > d.view.bytes.len - d.pos - 1: return false
+    if d.view.bytes.chars.toOpenArray(d.pos + 1, d.pos + n) == names[i].toOpenArray():
+      if n > d.view.budget.maxStringBytes: reject(outOfRange, "string byte limit exceeded")
+      d.pos += 1 + n
+      return true
+    result = false
+
+proc nextMatchedField*(d: var MsgReader; index: RecordPosition; names: openArray[string]; expected: SpellingHint;
+    plan: openArray[KeyPlanEntry]; canSkip: bool): MatchedField {.raises: SerdeFailure.} =
+  if int(index) == d.records[d.recordSlot()]: return MatchEnd()
+  if d.expectedMsgKey(names, expected):
+    return MatchHit(spelling: expected.id)
   let part = d.text()
-  result = matchField(d.view.bytes.chars.slice(part), names)
+  if names.len != 0:
+    let hit = matchKey(d.view.bytes.chars.slice(part), names, plan)
+    if hit.found: return MatchHit(spelling: hit.id)
+  if canSkip:
+    atPath(ownedKey(d.view.bytes.chars.slice(part))): d.skipValue()
+    return MatchSkipped()
+  result = MatchUnknown(name: ownedKey(d.view.bytes.chars.slice(part)))
 func closeRecord*(d: var MsgReader) = d.closeMap()
 
 func extHeader*(d: var MsgReader): tuple[code: int8; size: int] {.raises: SerdeFailure.} =
@@ -264,7 +307,7 @@ func deserialize*(d: var MsgReader; t: typedesc[Timestamp]): Timestamp {.raises:
 
 proc skipValue*(d: var MsgReader) {.raises: SerdeFailure.} =
   ## Consume one complete value, including arbitrary map keys. No tree or copy.
-  case d.peekKind()
+  case d.peekMsgKind()
   of mpNil, mpBool: inc d.pos
   of mpSigned: discard d.readInt()
   of mpUnsigned: discard d.readUInt()

@@ -46,8 +46,8 @@ It preserves semantics, not arbitrary marker choices.
   `maxBinaryBytes` covers each bin or ext payload, including timestamps.
   `maxInputBytes` covers the entire supplied slice, including prefixes.
   The resulting heap size depends on the model, codecs and allocator.
-- `{.serde.}` and `deriveSerde` skip unknown values without a tree unless
-  `denyUnknownFields` is set. Known names match directly against input slices.
+- Grouped owner markers (`{.serde(...).}`, `{.deserialize(...).}`) skip unknown
+  values without a tree unless `denyUnknownFields` is set. Known names match directly against input slices.
   Errors use RFC 6901 escaping for field names and string keys, indices for
   arrays and `/i/key` or `/i/value` for other map entries.
 - A single immutable input backs text and byte spans. [wire.nim](../src/sersir_msgpack/wire.nim)
@@ -58,7 +58,7 @@ It preserves semantics, not arbitrary marker choices.
 ## Incremental use
 
 Import `sersir`, `sersir/series` and `sersir_msgpack/[reader, writer]`.
-`reader(bytes)` exposes `peekKind()`, `position`, `skipValue()` and ordinary
+`reader(bytes)` exposes `peekKind()`, `peekMsgKind()`, `position`, `skipValue()` and ordinary
 `deserialize` operations. `reader(bytes, limits)` validates the policy and
 slice length immediately. Successive values share the budget. Read before `finishRead()` to
 parse a concatenated buffer. `readSeries` consumes array items one at a time;

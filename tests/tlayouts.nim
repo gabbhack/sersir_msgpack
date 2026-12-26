@@ -3,17 +3,16 @@ import checkcalls, std/[assertions, opt]
 import sersir, sersir_msgpack, readerpolicy
 
 type
-  Box[T] {.serdeOptions(transparent).} = object
+  Box[T] {.serde(transparent).} = object
     inner: T
   Header = ref object of RootObj
     id {.aliases("x").}: Box[int]
-  Data[T, B] = object of Header
+  Data[T, B] {.flattenable.} = object of Header
     t: Box[T]
     b: Box[B]
   Row[T, B] {.serde(denyUnknownFields).} = object
     data {.flatten.}: Data[T, B]
-    tag: Opt[int]
-deriveSerde(Box)
+    tag {.defaultValue.}: Opt[int]
 
 let wire = @[0x84'u8, 162, 105, 100, 7, 161, 116, 161, 97, 161, 98, 196, 2, 0, 255, 163, 116, 97, 103, 192]
 let alias = [0x83'u8, 161, 98, 196, 2, 0, 255, 161, 116, 161, 97, 161, 120, 7]
@@ -52,9 +51,10 @@ type
     next: Opt[Chain]
   Parent {.serde.} = object
     link: Box[Chain]
-  Indirect[T] {.transparent.} = ref object
-    next: Opt[Box[Indirect[T]]]
-deriveDeserialize(Indirect)
+  ReadBox[T] {.deserialize(transparent).} = object
+    inner: T
+  Indirect[T] {.deserialize(transparent).} = ref object
+    next: Opt[ReadBox[Indirect[T]]]
 assert must(fromMsgPack([0xc0'u8], Chain)).next.isNone
 assert rejected(fromMsgPack([1'u8], Chain)).kind == unsupportedValue
 assert must(fromMsgPackBorrowed([0xc0'u8], Chain)).value.next.isNone

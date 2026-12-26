@@ -44,7 +44,7 @@ proc serialize*(s: var MsgWriter; x: Value) {.raises: SerdeFailure.} =
     s.endMap()
 
 proc deserialize*(d: var MsgReader; t: typedesc[Value]): Value {.raises: SerdeFailure.} =
-  case d.peekKind()
+  case d.peekMsgKind()
   of mpNil:
     discard d.readPresence()
     result = NilValue()
