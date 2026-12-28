@@ -14,29 +14,18 @@
 
 ## Install
 
-Use [Nimony 0.6.5](https://github.com/nim-lang/nimony/commit/e5cbbd7794d574cfa4be22057ba1f9c851d80b74) on Linux x86-64.
-[Pnak](https://nimony.org/tools.html#pnak) fetches the matching [Sersir core](https://github.com/gabbhack/sersir) for you.
-Until 1.0 reaches `main`, run these commands in a new directory.
-
-```sh
-echo 'requires "https://github.com/gabbhack/sersir_msgpack#release/1.0-work"' >> app.nimble
-pnak fetch
-```
-
-Once 1.0 is on `main`, use this in a new project instead.
+Set up [Nimony and Pnak](https://github.com/gabbhack/sersir/blob/64c126ab8d16b4ae1adf5ace8e842cd4d8725036/docs/compiler.md),
+then fetch MessagePack in a new directory.
 
 ```sh
 echo 'requires "https://github.com/gabbhack/sersir_msgpack"' >> app.nimble
 pnak fetch
 ```
 
-In an existing project, replace the previous requirement. If you have a
-`pnak.nif` lockfile, run `pnak pin` before `pnak fetch`.
-
 ## Read a product from a cache
 
-Store an inventory snapshot and look up how many items are left.
-Save this as `example.nim` and run `nimony c -r example.nim`.
+Save this inventory lookup as `example.nim`. Run `nimony c -r example.nim`
+to see how many units remain in stock.
 
 ```nim
 import std/syncio
@@ -59,12 +48,12 @@ Output: `A17 has 3 units left`
 
 MessagePack stores `sku` and `stock` by name. A client can
 [read just the fields it needs](examples/reading.nim) even if the producer
-adds more. Use `string` for UTF-8 text and `seq[byte]` for binary payloads.
+adds more.
 
 ## Go further
 
 - [Choose between a record, a table and a tree](docs/guide.md#choose-a-map-representation)
-- [Process a batch](docs/recipes.md) · [Read consecutive messages](examples/cursor.nim) · [Set limits](docs/guide.md#decode-limits)
-- [Wire format](docs/wire.md) · [Write a codec](https://github.com/gabbhack/sersir/blob/66d8889b1f894bfc6b1b4cf3a4d27782850db401/docs/codecs.md) · [Contributing](CONTRIBUTING.md)
+- [Process a batch](docs/recipes.md) · [Read consecutive messages](examples/cursor.nim) · [Set limits](docs/guide.md#bound-a-binary-payload)
+- [Wire format](docs/wire.md) · [Write a codec](https://github.com/gabbhack/sersir/blob/64c126ab8d16b4ae1adf5ace8e842cd4d8725036/docs/codecs.md) · [Contributing](CONTRIBUTING.md)
 
 [1.0.0-rc.1](CHANGELOG.md) · [Protocol 4](sersir_msgpack.nimble) · [MIT](LICENSE)

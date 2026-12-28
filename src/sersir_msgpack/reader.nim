@@ -33,7 +33,7 @@ template reader*(input: openArray[byte]): MsgReader =
   MsgReader(view: InputView(bytes: input, budget: DefaultDecodeLimits))
 
 template reader*(input: openArray[byte]; limits: DecodeLimits): MsgReader =
-  ## Incremental reads share one budget across the whole input.
+  ## Share one budget across consecutive MessagePack values, including those skipped by the cursor.
   MsgReader(view: checkedInput(input, limits))
 
 func position*(d: MsgReader): int = d.pos

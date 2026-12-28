@@ -170,7 +170,7 @@ func finishWrite*(s: var MsgWriter): seq[byte] {.raises: SerdeFailure.} =
   result = move(s.buf)
 
 proc toMsgPack*[T: Serializable[MsgWriter]](value: T): seq[byte] {.raises: SerdeFailure.} =
-  ## Encode one owned value. Return no partial output on failure.
+  ## Encode one complete MessagePack value. A failure raises `SerdeFailure` without returning a prefix.
   var s = writer()
   serialize(s, value)
   result = s.finishWrite()
@@ -186,7 +186,7 @@ func reuse(s: var MsgWriter; output: var seq[byte]) =
   swap(s.buf, output)
 
 proc toMsgPackInto*[T: Serializable[MsgWriter]](output: var seq[byte]; value: T) {.raises: SerdeFailure.} =
-  ## Replace a separate output buffer. A failed write leaves it empty.
+  ## Replace a separate byte sequence with one message. A failed write empties the sequence.
   var s = writer()
   s.reuse(output)
   serialize(s, value)
@@ -194,7 +194,7 @@ proc toMsgPackInto*[T: Serializable[MsgWriter]](output: var seq[byte]; value: T)
 
 proc toMsgPackInto*[T: Serializable[MsgWriter]](output: var seq[byte]; doc: Borrowed[T, byte])
     {.raises: SerdeFailure.} =
-  ## Resolve spans in the document and reuse a separate output buffer.
+  ## Write borrowed text as `str` and borrowed bytes as `bin` in a separate buffer.
   var s = boundWriter(doc.source)
   s.reuse(output)
   serialize(s, doc.value)
