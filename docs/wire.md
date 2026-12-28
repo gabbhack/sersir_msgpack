@@ -15,7 +15,7 @@ non-minimal input may shrink and positive signed integers may become unsigned.
 | `seq[byte]`, `ByteSpan` | bin | Not interchangeable with str or an array of integers. `byte` aliases `uint8`. |
 | `openArray[char]`, `openArray[byte]` | str, bin | Write-only slices. For a scoped read use `readChars` or `readByteSlice`. |
 | Other `seq`, all fixed arrays, tuples | array | Fixed products require exact arity. Use `array[N, byte]` for a fixed array of numbers. |
-| Object, native sum | map | String fields. The default is `{constructor: {fields...}}`. [Other layouts](https://github.com/gabbhack/sersir/blob/f547142db74fa25a7d17536472a02552ec2a2969/docs/models.md#choose-a-named-sum-layout) need a leading tag or disjoint field names. |
+| Object, native sum | map | String fields. The default is `{constructor: {fields...}}`. [Other layouts](https://github.com/gabbhack/sersir/blob/c86a3e1484e7de5bc527db56f146e50eb70879ed/docs/models.md#choose-a-named-sum-layout) need a leading tag or disjoint field names. |
 | `Table[K,V]` | map | Count pairs. No conversion of arbitrary keys to strings. |
 | `Extension` | fixext or ext | Opaque payload, signed code. Applications should use 0..127. Code -1 requires `Timestamp`. |
 | `Timestamp` | ext -1 | UTC seconds since the Unix epoch plus 0..999999999 nanoseconds. |
