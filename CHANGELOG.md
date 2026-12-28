@@ -1,5 +1,8 @@
 # 1.0.0-rc.1 · Protocol 4
 
+- Add [the MessagePack guide](docs/guide.md), [llms.txt](llms.txt) and
+  [runnable examples](examples/README.md) for binary records, borrowed
+  fields, map keys and consecutive messages.
 - Fall back to ordinary text validation for non-ASCII key hints. End record
   iteration at or beyond the declared width.
 
