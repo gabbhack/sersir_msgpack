@@ -1,4 +1,7 @@
-# 1.0.0 · Protocol 4
+# 1.0.0-rc.1 · Protocol 4
+
+- Fall back to ordinary text validation for non-ASCII key hints. End record
+  iteration at or beyond the declared width.
 
 - Require Sersir Protocol 4 (`NamedLayout`, `NamedField`, single `nextMatchedField`).
   Upgrade the core and adapter together.
@@ -13,14 +16,14 @@
 - Add standalone Pnak verification (`tests/pnak.sh`, `tests/installed.nim`) and
   pinned CI step.
 
-# Unreleased
+# Historical pre-1.0 · Protocol 3 (superseded)
 
 - Require Sersir Protocol 3. Upgrade the core and adapter together. Live
   cursors and writers are move-only. The wire representation is unchanged.
 - Keep integer widths explicit and route dynamic arrays through the
   sequence codec. Map order, arbitrary keys and duplicate keys are preserved.
 
-# 1.0.0-rc
+# Historical 1.0.0-rc · Protocol 2 (superseded)
 
 - Add an MIT license and a Pnak manifest that pulls in Sersir.
 

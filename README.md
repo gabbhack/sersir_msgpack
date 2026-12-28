@@ -1,6 +1,6 @@
 # sersir_msgpack
 
-**[1.0.0-rc](sersir_msgpack.nimble)** · [MIT](LICENSE)
+**[1.0.0-rc.1](sersir_msgpack.nimble)** · [MIT](LICENSE)
 
 [MessagePack](https://github.com/msgpack/msgpack/blob/master/spec.md) for
 Sersir on **Nimony 0.6.5** (Protocol 4). Decode typed values directly from `openArray[byte]`.
@@ -105,7 +105,7 @@ gives `outOfRange`. Both errors use `SerdeFailure`.
 
 ## Project a record
 
-The [core generator](https://github.com/gabbhack/sersir/blob/dd738363aaa6df3ae4c22a653b10f8dcbd2a0b6d/docs/annotations.md#transparent-wrappers-and-flat-records)
+The [core generator](https://github.com/gabbhack/sersir/blob/580197eadac5193667cdea50666e4581585ec85a/docs/annotations.md#transparent-wrappers-and-flat-records)
 exposes `id` directly. Neither `header` nor `value` adds a key, path
 segment or level of nesting. Borrowed fields still point into the input.
 
@@ -114,7 +114,7 @@ import sersir, sersir_msgpack, std/assertions
 type
   Id {.serde(transparent).} = object
     value: int
-  Header {.flattenable.} = object
+  Header {.serde(flattenable).} = object
     id: Id
   Row {.serde.} = object
     header {.flatten.}: Header

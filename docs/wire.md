@@ -11,11 +11,11 @@ non-minimal input may shrink and positive signed integers may become unsigned.
 | `bool` | bool | Never coerce 0/1. |
 | Signed / unsigned integers | fixint, int, uint | Accept either sign family if the decoded number fits. |
 | `float32`, `float64` | float32, float64 | Retain width on write. Accept either float width, NaN and infinities. Reject finite overflow on narrowing. |
-| `string`, `TextSpan`, ordinal enum | str | Validate UTF-8 even when skipping. Enums use names. |
+| `string`, `TextSpan`, enum (including enums with gaps) | str | Validate UTF-8 even when skipping. Enums use declared strings or exact member names. |
 | `seq[byte]`, `ByteSpan` | bin | Not interchangeable with str or an array of integers. `byte` aliases `uint8`. |
 | `openArray[char]`, `openArray[byte]` | str, bin | Write-only slices. For a scoped read use `readChars` or `readByteSlice`. |
 | Other `seq`, all fixed arrays, tuples | array | Fixed products require exact arity. Use `array[N, byte]` for a fixed array of numbers. |
-| Object, native sum | map | String fields. The default is `{constructor: {fields...}}`. [Other layouts](https://github.com/gabbhack/sersir/blob/dd738363aaa6df3ae4c22a653b10f8dcbd2a0b6d/docs/models.md#choose-a-named-sum-layout) need a leading tag or disjoint field names. |
+| Object, native sum | map | String fields. The default is `{constructor: {fields...}}`. [Other layouts](https://github.com/gabbhack/sersir/blob/580197eadac5193667cdea50666e4581585ec85a/docs/models.md#choose-a-named-sum-layout) need a leading tag or disjoint field names. |
 | `Table[K,V]` | map | Count pairs. No conversion of arbitrary keys to strings. |
 | `Extension` | fixext or ext | Opaque payload, signed code. Applications should use 0..127. Code -1 requires `Timestamp`. |
 | `Timestamp` | ext -1 | UTC seconds since the Unix epoch plus 0..999999999 nanoseconds. |
