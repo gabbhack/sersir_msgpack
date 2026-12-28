@@ -1,5 +1,5 @@
 <h1 align="center">
-  <img src="assets/logo.svg" width="88" height="88" alt=""><br>
+  <img src="assets/logo.svg" width="112" height="112" alt=""><br>
   Sersir MessagePack
 </h1>
 
@@ -58,6 +58,6 @@ The first byte is `0x83`, a map of three pairs. Use `seq[byte]` for binary paylo
 
 - [Borrowed fields](examples/borrowed.nim) · [Map keys and duplicates](examples/maps.nim) · [Multiple messages](examples/cursor.nim)
 - [Recipes](docs/recipes.md) · [Wire format](docs/wire.md) · [Decode limits](docs/guide.md#decode-limits)
-- [Write a codec](https://github.com/gabbhack/sersir/blob/1af58709c8e24ef4d0960bd42b8b9769557897ef/docs/codecs.md) · [Contributing](CONTRIBUTING.md)
+- [Write a codec](https://github.com/gabbhack/sersir/blob/fa75b3c8cfa326e91998e376e3cab03551798d29/docs/codecs.md) · [Contributing](CONTRIBUTING.md)
 
 [1.0.0-rc.1](CHANGELOG.md) · [Protocol 4](sersir_msgpack.nimble) · [MIT](LICENSE)
