@@ -27,13 +27,13 @@ Output: `Order 42 shipped via DHL`
 
 ## Track a shipment
 
-[Run the example with Sersir MessagePack](https://github.com/gabbhack/sersir/blob/a4aad45076b98d400ce8cbfaeba60d3e2e2cb199/docs/start.md#install).
+[Run the example with Sersir MessagePack](https://github.com/gabbhack/sersir/blob/64c126ab8d16b4ae1adf5ace8e842cd4d8725036/docs/start.md#install).
 The warehouse sends a map with keys `order` and `courier`. The receiver
 can read them in either order. Add a field to the sender and try
 [a receiver that reads only selected keys](../examples/reading.nim).
 
 To group `order` and `courier` in a header while keeping the message
-flat, [flatten the header](https://github.com/gabbhack/sersir/blob/a4aad45076b98d400ce8cbfaeba60d3e2e2cb199/docs/annotations.md#transparent-wrappers-and-flat-records).
+flat, [flatten the header](https://github.com/gabbhack/sersir/blob/64c126ab8d16b4ae1adf5ace8e842cd4d8725036/docs/annotations.md#transparent-wrappers-and-flat-records).
 
 ## Choose a map representation
 
@@ -148,4 +148,4 @@ Output: `outOfRange at /data`
 
 `maxBinaryBytes` also applies to extensions, including timestamps. Input
 size includes all prefixes. Map pairs count once, including pairs in
-skipped values. See [all decode limits](https://github.com/gabbhack/sersir/blob/a4aad45076b98d400ce8cbfaeba60d3e2e2cb199/docs/limits.md#bound-a-decode).
+skipped values. See [all decode limits](https://github.com/gabbhack/sersir/blob/64c126ab8d16b4ae1adf5ace8e842cd4d8725036/docs/limits.md#bound-a-decode).

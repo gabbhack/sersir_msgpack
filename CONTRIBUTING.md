@@ -1,6 +1,6 @@
 # Contributing to Sersir MessagePack
 
-Run [the adapter suite](https://github.com/gabbhack/sersir/blob/a4aad45076b98d400ce8cbfaeba60d3e2e2cb199/CONTRIBUTING.md#test-one-adapter).
+Run [the adapter suite](https://github.com/gabbhack/sersir/blob/64c126ab8d16b4ae1adf5ace8e842cd4d8725036/CONTRIBUTING.md#test-one-adapter).
 For a change to a marker or payload, add an independent
 [wire fixture](docs/wire.md).
 
