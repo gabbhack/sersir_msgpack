@@ -73,4 +73,4 @@ raises `invalidValue` and exceeding a limit raises `outOfRange`.
 
 See the [wire contract](wire.md) for marker widths, numeric conversions
 and timestamp formats. For application types, see
-[writing a custom codec](https://github.com/gabbhack/sersir/blob/dbe70cb135b84ccaf9b11c64d3177aee45107372/docs/codecs.md).
+[writing a custom codec](https://github.com/gabbhack/sersir/blob/ff84e8d2c2c3bf9fb4f22c5844c8353c46dc44b1/docs/codecs.md).
