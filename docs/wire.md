@@ -43,7 +43,7 @@ The reader rejects other payload lengths and nanosecond values outside
 | `seq[byte]`, `ByteSpan` | bin | Not interchangeable with str or an array of integers. `byte` aliases `uint8`. |
 | `openArray[char]`, `openArray[byte]` | str, bin | Write-only slices. For a scoped read use `readChars` or `readByteSlice`. |
 | Other `seq`, all fixed arrays, tuples | array | Fixed arrays and tuples require the exact element count. Use `array[N, byte]` for a fixed array of numbers. |
-| Object, native sum | map | Field names are strings. The default for a sum is `{constructor: {fields...}}`. [Other layouts](https://github.com/gabbhack/sersir/blob/96204f2361a50448ca4532f968c076cedda4f55a/docs/models.md#choose-a-named-sum-layout) need a leading tag or disjoint field names. |
+| Object, native sum | map | Field names are strings. The default for a sum is `{constructor: {fields...}}`. [Other layouts](https://github.com/gabbhack/sersir/blob/06758861763ceab02e776ac3c567645825c6c323/docs/models.md#choose-a-named-sum-layout) need a leading tag or disjoint field names. |
 | `Table[K,V]` | map | Count pairs. No conversion of arbitrary keys to strings. |
 | `Extension` | fixext or ext | Opaque payload, signed code. Applications should use 0..127. Code -1 requires `Timestamp`. |
 | `Timestamp` | ext -1 | UTC seconds since the Unix epoch plus 0..999999999 nanoseconds. |

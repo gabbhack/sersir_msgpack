@@ -5,14 +5,14 @@ Copy [reading.nim](reading.nim) into an empty directory. With
 and Pnak on your path, run the following there.
 
 ```sh
-echo 'requires "https://github.com/gabbhack/sersir_msgpack#release/1.0-work"' >> app.nimble
+echo 'requires "https://github.com/gabbhack/sersir_msgpack"' >> app.nimble
 pnak fetch
 nimony c -r reading.nim
 ```
 
 Each file runs on its own. Copy another example into the same directory
 and replace `reading.nim` in the last command. Use `nimony n -r` for the
-native backend. See [installation](../README.md#install) once 1.0 is on `main`.
+native backend.
 
 | Example | What you'll do |
 | --- | --- |

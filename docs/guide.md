@@ -27,17 +27,14 @@ Output: `Order 42 shipped via DHL`
 
 ## Read and write a record
 
-Save the example above as `example.nim`. With [Nimony and Pnak](https://github.com/gabbhack/sersir/blob/96204f2361a50448ca4532f968c076cedda4f55a/docs/compiler.md)
-installed, run these commands in a new directory for the 1.0 release candidate.
+Save the example above as `example.nim`. With [Nimony and Pnak](https://github.com/gabbhack/sersir/blob/06758861763ceab02e776ac3c567645825c6c323/docs/compiler.md)
+installed, run these commands in a new directory.
 
 ```sh
-echo 'requires "https://github.com/gabbhack/sersir_msgpack#release/1.0-work"' >> app.nimble
+echo 'requires "https://github.com/gabbhack/sersir_msgpack"' >> app.nimble
 pnak fetch
 nimony c -r example.nim
 ```
-
-Once 1.0 reaches `main`, omit `#release/1.0-work`. See [installation](../README.md#install)
-for an existing project.
 
 A warehouse sends the order number and courier to a notification service.
 
@@ -176,4 +173,4 @@ caps each array or map. `maxTotalItems` counts elements and pairs across
 all containers, including skipped values. Reads on one cursor share the
 budget.
 
-[Wire format](wire.md) · [Write a codec](https://github.com/gabbhack/sersir/blob/96204f2361a50448ca4532f968c076cedda4f55a/docs/codecs.md) · [More examples](../examples/README.md)
+[Wire format](wire.md) · [Write a codec](https://github.com/gabbhack/sersir/blob/06758861763ceab02e776ac3c567645825c6c323/docs/codecs.md) · [More examples](../examples/README.md)

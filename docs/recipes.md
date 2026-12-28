@@ -58,7 +58,7 @@ except SerdeFailure as failure:
 
 Output: `Queued label for packing`
 
-Borrowing is experimental. Keep the document by value and the input stable.
+The borrowing API is unstable. Keep the document by value and the input stable.
 Use the original document to resolve offsets such as `doc[doc.value.label]`.
 Containers can hold offsets like `seq[TextSpan]`. Avoid retaining raw slices
 in a `seq` or `ref`.
@@ -134,6 +134,6 @@ Output: `DHL label for order 42`
 `flatten` exposes the header fields in the enclosing map. `transparent`
 writes the order number directly. Neither wrapper adds a key, a path
 segment or a level of nesting. See
-[transparent wrappers and flat records](https://github.com/gabbhack/sersir/blob/96204f2361a50448ca4532f968c076cedda4f55a/docs/annotations.md#transparent-wrappers-and-flat-records).
+[transparent wrappers and flat records](https://github.com/gabbhack/sersir/blob/06758861763ceab02e776ac3c567645825c6c323/docs/annotations.md#transparent-wrappers-and-flat-records).
 
 [Read numeric map keys](guide.md#choose-a-map-representation) · [Handle duplicates](../examples/maps.nim) · [Limit input](guide.md#decode-limits)
