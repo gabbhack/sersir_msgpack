@@ -1,16 +1,25 @@
 import std/[assertions, syncio]
-import sersir, sersir_msgpack/reader
+import sersir, sersir_msgpack/[reader, writer]
 
-# Three consecutive messages carry a channel, an optional details map and a status.
-let input = [7'u8, 0x81, 0xa2, 105, 100, 42, 0xc3]
+type Details {.serde.} = object
+  room: string
+
 try:
-  var cursor = reader(input, DecodeLimits(maxInputBytes: 64, maxTotalItems: 8))
-  let channel = deserialize(cursor, uint16)
+  # Each device sends a name, an optional details map and an online flag.
+  var sender = writer()
+  serialize(sender, "probe-7")
+  serialize(sender, Details(room: "Lobby"))
+  serialize(sender, true)
+  let input = sender.finishWrite()
+
+  var cursor = reader(input, DecodeLimits(maxInputBytes: 128, maxTotalItems: 8))
+  let device = deserialize(cursor, string)
   if cursor.peekMsgKind() == mpMap:
     cursor.skipValue()
   let online = deserialize(cursor, bool)
   cursor.finishRead()
-  assert channel == 7 and online and cursor.position == input.len
-  echo "Channel ", channel, " is online"
+  assert cursor.position == input.len
+  if online:
+    echo device, " is online"
 except SerdeFailure as failure:
   panic diagnostic(failure).message

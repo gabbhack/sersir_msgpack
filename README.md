@@ -14,50 +14,57 @@
 
 ## Install
 
-[Pnak](https://nimony.org/tools.html#pnak) installs the matching [Sersir core](https://github.com/gabbhack/sersir) with the adapter.
-Use [Nimony 0.6.5](https://github.com/nim-lang/nimony/commit/e5cbbd7794d574cfa4be22057ba1f9c851d80b74) on Linux x86-64. In a new directory, run
+Use [Nimony 0.6.5](https://github.com/nim-lang/nimony/commit/e5cbbd7794d574cfa4be22057ba1f9c851d80b74) on Linux x86-64.
+[Pnak](https://nimony.org/tools.html#pnak) fetches the matching [Sersir core](https://github.com/gabbhack/sersir) for you.
+Until 1.0 reaches `main`, run these commands in a new directory.
+
+```sh
+echo 'requires "https://github.com/gabbhack/sersir_msgpack#release/1.0-work"' >> app.nimble
+pnak fetch
+```
+
+Once 1.0 is on `main`, use this in a new project instead.
 
 ```sh
 echo 'requires "https://github.com/gabbhack/sersir_msgpack"' >> app.nimble
 pnak fetch
 ```
 
-To try the 1.0 candidate before it reaches `main`, append `#release/1.0-work`
-to the URL inside the quotes. If the project has a `pnak.nif` lockfile,
-refresh it with `pnak pin` before `pnak fetch`.
+In an existing project, replace the previous requirement. If you have a
+`pnak.nif` lockfile, run `pnak pin` before `pnak fetch`.
 
-## Try MessagePack
+## Read a product from a cache
 
-Send a typed record as a three-entry map, then read it back from the byte slice.
+Store an inventory snapshot and look up how many items are left.
 Save this as `example.nim` and run `nimony c -r example.nim`.
 
 ```nim
 import std/syncio
 import sersir, sersir_msgpack
 
-type Reading {.serde.} = object
-  channel: uint16
-  delta: int16
-  label: string
+type Product {.serde.} = object
+  sku: string
+  stock: uint16
 
-let row = Reading(channel: 7, delta: -2, label: "OK")
 try:
-  let wire = toMsgPack(row)
-  let copy = fromMsgPack(wire, Reading)
-  echo copy.label, " (", wire.len, " bytes)"
+  let cached = toMsgPack(Product(sku: "A17", stock: 3))
+  let item = fromMsgPack(cached, Product)
+  echo item.sku, " has ", item.stock, " units left"
 except SerdeFailure as failure:
-  let e = diagnostic(failure)
-  echo e.path, ": ", e.message
+  let err = diagnostic(failure)
+  echo err.path, ": ", err.message
 ```
 
-Output: `OK (26 bytes)`
+Output: `A17 has 3 units left`
 
-The first byte is `0x83`, a map of three pairs. Use `seq[byte]` for binary payloads and `string` for UTF-8 text.
+MessagePack stores `sku` and `stock` by name. A client can
+[read just the fields it needs](examples/reading.nim) even if the producer
+adds more. Use `string` for UTF-8 text and `seq[byte]` for binary payloads.
 
 ## Go further
 
-- [Borrowed fields](examples/borrowed.nim) · [Map keys and duplicates](examples/maps.nim) · [Multiple messages](examples/cursor.nim)
-- [Recipes](docs/recipes.md) · [Wire format](docs/wire.md) · [Decode limits](docs/guide.md#decode-limits)
-- [Write a codec](https://github.com/gabbhack/sersir/blob/ff84e8d2c2c3bf9fb4f22c5844c8353c46dc44b1/docs/codecs.md) · [Contributing](CONTRIBUTING.md)
+- [Choose between a record, a table and a tree](docs/guide.md#choose-a-map-representation)
+- [Process a batch](docs/recipes.md) · [Read consecutive messages](examples/cursor.nim) · [Set limits](docs/guide.md#decode-limits)
+- [Wire format](docs/wire.md) · [Write a codec](https://github.com/gabbhack/sersir/blob/66d8889b1f894bfc6b1b4cf3a4d27782850db401/docs/codecs.md) · [Contributing](CONTRIBUTING.md)
 
 [1.0.0-rc.1](CHANGELOG.md) · [Protocol 4](sersir_msgpack.nimble) · [MIT](LICENSE)

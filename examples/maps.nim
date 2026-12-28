@@ -1,24 +1,31 @@
 import std/[assertions, syncio, tables]
 import sersir, sersir/maps, sersir_msgpack, sersir_msgpack/value
 
-# The same integer key occurs twice, first with "A", then with "B".
-let input = [0x82'u8, 7, 0xa1, 65, 7, 0xa1, 66]
-try:
-  discard fromMsgPack(input, Table[uint16, string])
-  panic "expected a duplicate key"
-except SerdeFailure as failure:
-  let error = diagnostic(failure)
-  assert error.kind == duplicateField
-  echo "Table rejected a duplicate at ", error.path
+# Two sensors claim the same channel. A map of pairs can represent both.
+let channel = UIntValue(unsigned: 7)
+let labels = MapValue(pairs: @[
+  (channel, StringValue(text: "Lobby")),
+  (channel, StringValue(text: "Roof"))
+])
 
-# The optional Value tree keeps the entries in wire order.
 try:
-  let root = fromMsgPack(input, Value)
-  case root
+  let input = toMsgPack(labels)
+  try:
+    discard fromMsgPack(input, Table[uint16, string])
+    panic "expected a duplicate key"
+  except SerdeFailure as failure:
+    let err = diagnostic(failure)
+    assert err.kind == duplicateField and err.path == "/1/key"
+    echo "Duplicate channel at ", err.path
+
+  # Recover the original entries in order for a conflict report.
+  case fromMsgPack(input, Value)
   of MapValue(entries):
     assert entries.len == 2
-    echo "Value kept ", entries.len, " entries"
+    for pair in entries:
+      case pair[1]
+      of StringValue(label): echo label
+      else: panic "expected a sensor label"
   else: panic "expected a map"
-  assert toMsgPack(root) == input
 except SerdeFailure as failure:
   panic diagnostic(failure).message

@@ -1,83 +1,95 @@
 # Wire contract
 
-The [writer](../src/sersir_msgpack/writer.nim) emits big-endian payloads and
-the shortest integer and length prefixes. Containers carry exact counts. No
-backpatching. This is **not** canonical: tables have no fixed iteration order,
-non-minimal input may shrink and positive signed integers may become unsigned.
+## Exchange a timestamp
+
+Use `Timestamp` when another service sends MessagePack extension `-1`.
+Seconds and nanoseconds travel together, including dates before 1970.
+
+```nim
+import std/syncio
+import sersir_msgpack
+
+try:
+  let sent = Timestamp(seconds: 1_700_000_000, nanoseconds: 125_000_000)
+  let data = toMsgPack(sent)
+  let sentAt = fromMsgPack(data, Timestamp)
+  echo sentAt.seconds, " seconds + ", sentAt.nanoseconds, " ns since the Unix epoch"
+except SerdeFailure as failure:
+  panic diagnostic(failure).message
+```
+
+Output: `1700000000 seconds + 125000000 ns since the Unix epoch`
+
+The writer chooses the smallest form that preserves the instant.
+
+| Payload | When the writer uses it |
+| --- | --- |
+| 32 bits | Whole seconds in `0..2^32-1` |
+| 64 bits | Other times with seconds in `0..2^34-1` |
+| 96 bits | Negative seconds and later dates |
+
+The reader rejects other payload lengths and nanosecond values outside
+`0..999999999`. Use `Extension` with a code from 0 to 127 for your own data.
+
+## Match a peer's types
 
 | Nimony | MessagePack | Policy |
 |---|---|---|
-| `Opt[T]` | nil or `T` | Reject `some(nil)` on write; no distinct representation. |
+| `Opt[T]` | nil or `T` | Writing `some(none[int]())` raises `unsupportedValue` because it would decode as outer `none`. |
 | `bool` | bool | Never coerce 0/1. |
 | Signed / unsigned integers | fixint, int, uint | Accept either sign family if the decoded number fits. |
 | `float32`, `float64` | float32, float64 | Retain width on write. Accept either float width, NaN and infinities. Reject finite overflow on narrowing. |
 | `string`, `TextSpan`, enum (including enums with gaps) | str | Validate UTF-8 even when skipping. Enums use declared strings or exact member names. |
 | `seq[byte]`, `ByteSpan` | bin | Not interchangeable with str or an array of integers. `byte` aliases `uint8`. |
 | `openArray[char]`, `openArray[byte]` | str, bin | Write-only slices. For a scoped read use `readChars` or `readByteSlice`. |
-| Other `seq`, all fixed arrays, tuples | array | Fixed products require exact arity. Use `array[N, byte]` for a fixed array of numbers. |
-| Object, native sum | map | String fields. The default is `{constructor: {fields...}}`. [Other layouts](https://github.com/gabbhack/sersir/blob/ff84e8d2c2c3bf9fb4f22c5844c8353c46dc44b1/docs/models.md#choose-a-named-sum-layout) need a leading tag or disjoint field names. |
+| Other `seq`, all fixed arrays, tuples | array | Fixed arrays and tuples require the exact element count. Use `array[N, byte]` for a fixed array of numbers. |
+| Object, native sum | map | Field names are strings. The default for a sum is `{constructor: {fields...}}`. [Other layouts](https://github.com/gabbhack/sersir/blob/66d8889b1f894bfc6b1b4cf3a4d27782850db401/docs/models.md#choose-a-named-sum-layout) need a leading tag or disjoint field names. |
 | `Table[K,V]` | map | Count pairs. No conversion of arbitrary keys to strings. |
 | `Extension` | fixext or ext | Opaque payload, signed code. Applications should use 0..127. Code -1 requires `Timestamp`. |
 | `Timestamp` | ext -1 | UTC seconds since the Unix epoch plus 0..999999999 nanoseconds. |
 
-Timestamps use 32 bits for whole seconds in `0..2^32-1`, otherwise 64 bits
-for seconds in `0..2^34-1`, otherwise 96 bits (including negative seconds).
-A timestamp with any other payload length is invalid. The optional
-[Value](../src/sersir_msgpack/value.nim) preserves float width, text vs binary,
-opaque extensions and timestamps. Its map stores `seq[(Value, Value)]`.
-It preserves semantics, not arbitrary marker choices.
+The [writer](../src/sersir_msgpack/writer.nim) uses big-endian numbers,
+the shortest integer and length prefixes, and exact container counts.
+Keep the original message if its exact representation matters. A table
+can change order, a long prefix can shrink and a positive signed integer
+can become unsigned.
 
-## Traversal and errors
+The optional [Value tree](../src/sersir_msgpack/value.nim) preserves
+floating-point width, text and binary types, opaque extensions and
+timestamps. Its `seq[(Value, Value)]` maps preserve order and duplicates.
+See [how to choose a map representation](guide.md#choose-a-map-representation).
 
-- `fromMsgPack*` requires one complete message. Empty input, marker `0xc1`,
-  truncation, invalid UTF-8 and trailing bytes are errors. `0xc1` is legal
-  inside a payload. Type mismatches and invalid syntax are distinct; a typed
-  reader may encounter a mismatch before the rest of the input is validated.
-- [Reader](../src/sersir_msgpack/reader.nim) checks each scalar length against
-  remaining input before slicing or allocating. A container needs at least
-  one marker per child (two per map pair). Never reserve from an unchecked
-  prefix. The writer rejects lengths beyond `uint32`.
-- [Decode limits](guide.md#decode-limits) apply to all reads.
-  `maxDepth` counts open arrays and maps up to a hard ceiling of 128.
-  `maxItems` caps each container and `maxTotalItems` caps the sum of their
-  counts. Each element or map pair (including record fields) costs one item.
-  Nested containers inside keys and skipped values also spend this budget.
-  `maxStringBytes` counts UTF-8 bytes per string, including keys.
-  `maxBinaryBytes` covers each bin or ext payload, including timestamps.
-  `maxInputBytes` covers the entire supplied slice, including prefixes.
-  The resulting heap size depends on the model, codecs and allocator.
-- Grouped owner markers (`{.serde(...).}`, `{.deserialize(...).}`) skip unknown
-  values without a tree unless `denyUnknownFields` is set. Known names match directly against input slices.
-  Errors use RFC 6901 escaping for field names and string keys, indices for
-  arrays and `/i/key` or `/i/value` for other map entries.
-- A single immutable input backs text and byte spans. [wire.nim](../src/sersir_msgpack/wire.nim)
-  re-exports the shared byte-to-char view from `sersir/binary`.
-  The cursor never owns a field's lifetime. Owned `string` and `seq[byte]`
-  fields copy their payloads. Escaping is not part of this format.
+## Interpret a read failure
 
-## Incremental use
+- `fromMsgPack` and `fromMsgPackBorrowed` require one complete message.
+  Empty input, truncation, invalid UTF-8 and trailing data fail. Marker
+  `0xc1` is reserved but may occur inside a payload. A type mismatch can
+  surface before the reader checks the remaining input for syntax errors.
+- The [reader](../src/sersir_msgpack/reader.nim) checks each scalar length
+  against the remaining input before slicing or allocating. A container
+  needs one marker per child and two per map pair. The writer rejects
+  lengths beyond `uint32`.
+- [Decode limits](guide.md#decode-limits) count every element and pair,
+  including record fields and containers inside keys and skipped values.
+  Depth has a hard ceiling of 128. Binary limits include timestamps. Input
+  limits include all prefixes. Memory use also depends on the target type,
+  codecs and allocator.
+- Record readers match names against the input and skip unknown values
+  without building a tree unless you set `denyUnknownFields`. Error paths
+  use RFC 6901 escaping for field names and string keys, indices for arrays
+  and `/i/key` or `/i/value` for other map entries.
 
-Import `sersir`, `sersir/series` and `sersir_msgpack/[reader, writer]`.
-`reader(bytes)` exposes `peekKind()`, `peekMsgKind()`, `position`, `skipValue()` and ordinary
-`deserialize` operations. `reader(bytes, limits)` validates the policy and
-slice length immediately. Successive values share the budget. Read before `finishRead()` to
-parse a concatenated buffer. `readSeries` consumes array items one at a time;
-`writeSeries` requires a count before producing the first item. This is an
-**in-memory** adapter, not refillable stream I/O. See [tests](../tests/tseries.nim).
-Discard state after a failure. Custom codecs must emit exactly one value and
-honor counts: the writer trusts their framing, not a second validation pass.
+## Work with a cursor
 
-## Reproduction
+Use [one cursor for consecutive messages](guide.md#read-consecutive-messages)
+or [process one array incrementally](recipes.md#total-a-batch).
+`reader(input, limits)` checks the policy and slice length immediately.
+`peekKind()` reports the general type and `peekMsgKind()` distinguishes
+MessagePack markers. `position` reports the current offset. `skipValue()`
+consumes one value. Reads share a budget. Call `finishRead()` after the
+last value and discard the cursor on failure.
 
-- [Limits](../tests/tlimits.nim): every prefix of a mixed value, marker sweep,
-  oversized lengths, depth, range, type and extension errors.
-- [Interop](../tests/interop.sh): stored `msgpack` 1.2.4 bytes cover both sides
-  of marker boundaries, maps and arrays of 65,536 entries, and all timestamp
-  widths. A typed exchange also checks reversed field order and float widths.
-  Keep these independent inputs frozen; never regenerate them with the adapter
-  under test. The original fixture generator is preserved at `01b09c3`.
-- [Benchmark](../bench/records.nim): 65-byte record, integer, 16-byte text,
-  16-byte binary, long key. Seven batches of 10,000 release reads. Median
-  time; allocation count from the default atomic ARC allocator. Nimony 0.6.5
-  (`e5cbbd77`, Linux amd64) measured two allocations for owned fields and zero
-  for spans on C and native. Not a guarantee for other schemas or inputs.
+The complete input must be in memory. Owned strings and binary payloads
+copy their data. [Borrowed spans](recipes.md#read-owned-and-borrowed-fields)
+refer to the same immutable input. Custom codecs must emit exactly one
+value and honor container counts. The writer trusts those counts.
