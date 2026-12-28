@@ -58,6 +58,6 @@ The first byte is `0x83`, a map of three pairs. Use `seq[byte]` for binary paylo
 
 - [Borrowed fields](examples/borrowed.nim) · [Map keys and duplicates](examples/maps.nim) · [Multiple messages](examples/cursor.nim)
 - [Recipes](docs/recipes.md) · [Wire format](docs/wire.md) · [Decode limits](docs/guide.md#decode-limits)
-- [Write a codec](https://github.com/gabbhack/sersir/blob/9db136f8667a9573eff1ce4b85eb033202b3fcc4/docs/codecs.md) · [Contributing](CONTRIBUTING.md)
+- [Write a codec](https://github.com/gabbhack/sersir/blob/f547142db74fa25a7d17536472a02552ec2a2969/docs/codecs.md) · [Contributing](CONTRIBUTING.md)
 
 [1.0.0-rc.1](CHANGELOG.md) · [Protocol 4](sersir_msgpack.nimble) · [MIT](LICENSE)
