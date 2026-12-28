@@ -14,7 +14,7 @@ Add `requires "https://github.com/gabbhack/sersir_msgpack"` to `app.nimble` and 
 - [Set up Nimony and Pnak](https://gabbhack.github.io/sersir/guide/compiler.md)
 - [MessagePack guide](https://gabbhack.github.io/sersir/msgpack/index.md)
 - [Wire types, marker widths and timestamps](https://gabbhack.github.io/sersir/msgpack/wire.md)
-- [Aggregate a batch, reuse buffers and keep a flat record](https://gabbhack.github.io/sersir/msgpack/recipes.md)
+- [Total a batch, borrow a payload and reuse buffers](https://gabbhack.github.io/sersir/msgpack/recipes.md)
 - [Write a codec](https://gabbhack.github.io/sersir/guide/codecs.md)
 - [API](https://gabbhack.github.io/sersir/api/sersir_msgpack.html)
 - [Dynamic value API](https://gabbhack.github.io/sersir/api/sersir_msgpack/value.html)

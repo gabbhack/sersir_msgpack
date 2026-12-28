@@ -25,26 +25,15 @@ Output: `Order 42 shipped via DHL`
 
 <!-- cover -->
 
-## Read and write a record
+## Track a shipment
 
-Save the example above as `example.nim`. With [Nimony and Pnak](https://github.com/gabbhack/sersir/blob/ca337c10d19997dac99c889c3effdffab061eea7/docs/compiler.md)
-installed, run these commands in a new directory.
+[Run the example with Sersir MessagePack](https://github.com/gabbhack/sersir/blob/a4aad45076b98d400ce8cbfaeba60d3e2e2cb199/docs/start.md#install).
+The warehouse sends a map with keys `order` and `courier`. The receiver
+can read them in either order. Add a field to the sender and try
+[a receiver that reads only selected keys](../examples/reading.nim).
 
-```sh
-echo 'requires "https://github.com/gabbhack/sersir_msgpack"' >> app.nimble
-pnak fetch
-nimony c -r example.nim
-```
-
-A warehouse sends the order number and courier to a notification service.
-
-`toMsgPack` writes a map with keys `order` and `courier`. The receiver
-matches names, so their order can change. If the warehouse adds a field,
-the service still works. It validates and skips the extra value. Use
-`{.serde(denyUnknownFields).}` if an unexpected name should fail.
-
-See [reading.nim](../examples/reading.nim) for a receiver that reads only
-the fields needed for an alert.
+To group `order` and `courier` in a header while keeping the message
+flat, [flatten the header](https://github.com/gabbhack/sersir/blob/a4aad45076b98d400ce8cbfaeba60d3e2e2cb199/docs/annotations.md#transparent-wrappers-and-flat-records).
 
 ## Choose a map representation
 
@@ -75,9 +64,8 @@ Output: `Units of product 42: 8`
 | A lookup by a hashable key with a codec | `Table[K, V]` | Equal decoded keys fail. |
 | Arbitrary keys, including arrays or maps | `Value` from `sersir_msgpack/value` | An ordered sequence of pairs preserves every entry. |
 
-[maps.nim](../examples/maps.nim) finds two sensors on channel 7. A table
-reports `duplicateField` at `/1/key`. Reading the same message as a `Value`
-lets you show both names. Only programs importing that module load the tree API.
+Only programs importing `sersir_msgpack/value` load the tree API.
+[Compare the table and tree on a duplicate key](../examples/README.md).
 
 ## Choose a payload type
 
@@ -98,15 +86,10 @@ except SerdeFailure as failure:
 
 Output: `Latest sample: 21`
 
-- `seq[byte]` uses MessagePack `bin`. Use `array[N, byte]` if the sender
-  writes an array of individual numbers.
-- `string` uses `str` and requires valid UTF-8.
-- `Timestamp` carries Unix seconds and nanoseconds. For an application
-  extension, use `Extension` with a code from 0 to 127.
-
-Owned fields can outlive the input. For temporary access, see how to
-[borrow a payload](recipes.md#read-owned-and-borrowed-fields) and
-[reuse an output buffer](recipes.md#reuse-output-storage).
+If the sender writes an array of numbers, use `array[N, byte]` instead.
+Check the [wire types](wire.md#match-a-peers-types) when matching another
+implementation. For temporary access, [borrow a label](recipes.md#read-owned-and-borrowed-fields)
+or [reuse a buffer](recipes.md#reuse-output-storage).
 
 ## Read consecutive messages
 
@@ -135,42 +118,34 @@ except SerdeFailure as failure:
 
 Output: `SKU-42 has 8 units left`
 
-Call `finishRead()` once after the last value. Discard the cursor after
-a failure. [cursor.nim](../examples/cursor.nim) uses `peekMsgKind()` and
-`skipValue()` to handle an optional map. For one array of many items,
-[process each element as you read it](recipes.md#total-a-batch).
+Use [cursor operations](wire.md#work-with-a-cursor) to inspect an
+optional field or [read a single array incrementally](recipes.md#total-a-batch).
+All reads on one cursor share the same budget.
 
-## Decode limits
+## Bound a binary payload
 
-Cap status strings at eight UTF-8 bytes. The second value is too long,
-so the diagnostic points to index 1.
+A packet can contain text and a binary attachment. Limit the attachment
+separately, even when both fit in the message budget.
 
 ```nim
 import std/syncio
-import sersir_msgpack
+import sersir, sersir_msgpack
 
-let limits = DecodeLimits(maxDepth: 4, maxItems: 20, maxTotalItems: 50,
-    maxStringBytes: 8, maxBinaryBytes: 1024, maxInputBytes: 4096)
+type Packet {.serde.} = object
+  label: string
+  data: seq[byte]
 
+let limits = DecodeLimits(maxBinaryBytes: 2, maxInputBytes: 128)
 try:
-  let data = toMsgPack(@["ready", "delivered"])
-  discard fromMsgPack(data, seq[string], limits)
+  let packet = Packet(label: "samples", data: @[18'u8, 24, 21])
+  discard fromMsgPack(toMsgPack(packet), Packet, limits)
 except SerdeFailure as failure:
   let err = diagnostic(failure)
-  echo err.path, ": ", err.message
+  echo err.kind, " at ", err.path
 ```
 
-Output: `/1: string byte limit exceeded`
+Output: `outOfRange at /data`
 
-`diagnostic(failure)` gives you a kind, a path and a message. Use the
-kind for decisions. An exceeded limit raises `outOfRange`. Zero allows
-zero and negative limits raise `invalidValue`.
-
-By default, only depth is bounded, at 128 open containers. `maxInputBytes`
-covers the entire slice. `maxStringBytes` applies per string, including
-keys. `maxBinaryBytes` applies per binary or extension payload. `maxItems`
-caps each array or map. `maxTotalItems` counts elements and pairs across
-all containers, including skipped values. Reads on one cursor share the
-budget.
-
-[Wire format](wire.md) · [Write a codec](https://github.com/gabbhack/sersir/blob/ca337c10d19997dac99c889c3effdffab061eea7/docs/codecs.md) · [More examples](../examples/README.md)
+`maxBinaryBytes` also applies to extensions, including timestamps. Input
+size includes all prefixes. Map pairs count once, including pairs in
+skipped values. See [all decode limits](https://github.com/gabbhack/sersir/blob/a4aad45076b98d400ce8cbfaeba60d3e2e2cb199/docs/limits.md#bound-a-decode).

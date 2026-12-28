@@ -29,7 +29,7 @@ The writer chooses the smallest form that preserves the instant.
 | 96 bits | Negative seconds and later dates |
 
 The reader rejects other payload lengths and nanosecond values outside
-`0..999999999`. Use `Extension` with a code from 0 to 127 for your own data.
+`0..999999999`.
 
 ## Match a peer's types
 
@@ -43,10 +43,10 @@ The reader rejects other payload lengths and nanosecond values outside
 | `seq[byte]`, `ByteSpan` | bin | Not interchangeable with str or an array of integers. `byte` aliases `uint8`. |
 | `openArray[char]`, `openArray[byte]` | str, bin | Write-only slices. For a scoped read use `readChars` or `readByteSlice`. |
 | Other `seq`, all fixed arrays, tuples | array | Fixed arrays and tuples require the exact element count. Use `array[N, byte]` for a fixed array of numbers. |
-| Object, native sum | map | Field names are strings. The default for a sum is `{constructor: {fields...}}`. [Other layouts](https://github.com/gabbhack/sersir/blob/ca337c10d19997dac99c889c3effdffab061eea7/docs/models.md#choose-a-named-sum-layout) need a leading tag or disjoint field names. |
+| Object, native sum | map | Field names are strings. The default for a sum is `{constructor: {fields...}}`. [Other layouts](https://github.com/gabbhack/sersir/blob/a4aad45076b98d400ce8cbfaeba60d3e2e2cb199/docs/models.md#choose-a-named-sum-layout) need a leading tag or disjoint field names. |
 | `Table[K,V]` | map | Count pairs. No conversion of arbitrary keys to strings. |
 | `Extension` | fixext or ext | Opaque payload, signed code. Applications should use 0..127. Code -1 requires `Timestamp`. |
-| `Timestamp` | ext -1 | UTC seconds since the Unix epoch plus 0..999999999 nanoseconds. |
+| `Timestamp` | ext -1 | [Select the smallest lossless representation](#exchange-a-timestamp). |
 
 The [writer](../src/sersir_msgpack/writer.nim) uses big-endian numbers,
 the shortest integer and length prefixes, and exact container counts.
@@ -56,7 +56,7 @@ can become unsigned.
 
 The optional [Value tree](../src/sersir_msgpack/value.nim) preserves
 floating-point width, text and binary types, opaque extensions and
-timestamps. Its `seq[(Value, Value)]` maps preserve order and duplicates.
+timestamps. Its maps use `seq[(Value, Value)]`.
 See [how to choose a map representation](guide.md#choose-a-map-representation).
 
 ## Interpret a read failure
@@ -69,27 +69,18 @@ See [how to choose a map representation](guide.md#choose-a-map-representation).
   against the remaining input before slicing or allocating. A container
   needs one marker per child and two per map pair. The writer rejects
   lengths beyond `uint32`.
-- [Decode limits](guide.md#decode-limits) count every element and pair,
-  including record fields and containers inside keys and skipped values.
-  Depth has a hard ceiling of 128. Binary limits include timestamps. Input
-  limits include all prefixes. Memory use also depends on the target type,
-  codecs and allocator.
-- Record readers match names against the input and skip unknown values
-  without building a tree unless you set `denyUnknownFields`. Error paths
-  use RFC 6901 escaping for field names and string keys, indices for arrays
-  and `/i/key` or `/i/value` for other map entries.
+- [Budget for binary payloads](guide.md#bound-a-binary-payload) and for
+  the decoded model. For [diagnostics](https://github.com/gabbhack/sersir/blob/a4aad45076b98d400ce8cbfaeba60d3e2e2cb199/docs/limits.md#find-the-failing-field),
+  string keys use RFC 6901 escaping. Other map entries use `/i/key` or `/i/value`.
 
 ## Work with a cursor
 
-Use [one cursor for consecutive messages](guide.md#read-consecutive-messages)
-or [process one array incrementally](recipes.md#total-a-batch).
-`reader(input, limits)` checks the policy and slice length immediately.
+For [consecutive messages](guide.md#read-consecutive-messages), supply
+the complete batch in memory. `reader(input, limits)` checks the policy and slice length immediately.
 `peekKind()` reports the general type and `peekMsgKind()` distinguishes
 MessagePack markers. `position` reports the current offset. `skipValue()`
-consumes one value. Reads share a budget. Call `finishRead()` after the
-last value and discard the cursor on failure.
+consumes one value. [See the cursor in use](../examples/cursor.nim).
 
-The complete input must be in memory. Owned strings and binary payloads
-copy their data. [Borrowed spans](recipes.md#read-owned-and-borrowed-fields)
-refer to the same immutable input. Custom codecs must emit exactly one
-value and honor container counts. The writer trusts those counts.
+Call `finishRead()` after the last value and discard the cursor on
+failure. A [custom writer](https://github.com/gabbhack/sersir/blob/a4aad45076b98d400ce8cbfaeba60d3e2e2cb199/docs/codecs.md)
+must honor container counts. The adapter trusts those counts.
