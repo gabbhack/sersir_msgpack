@@ -17,3 +17,10 @@ checkBytesWriter(toMsgPack, data)
 checkBytesReader(fromMsgPack, data)
 checkNumbers(toMsgPack, fromMsgPack)
 checkFieldLookup(fromMsgPack, [0x82'u8, 161, 98, 2, 163, 97, 47, 126, 1])
+checkFieldSkip(fromMsgPack, [0x82'u8, 165, 101, 120, 116, 114, 97, 146, 129, 161, 107, 146, 194, 2, 192, 161, 97, 1])
+let emptyWire: seq[byte] = @[]
+checkKindReader(fromMsgPack, [0xc0'u8], [0xc3'u8], [42'u8], [0xa2'u8, 104, 105], [0x91'u8, 1],
+  [0x81'u8, 0xa1, 97, 0xa1, 120], emptyWire)
+checkKindSkip(fromMsgPack, [0x91'u8, 1])
+checkKindBytes(fromMsgPack, data)
+checkKindExtension(fromMsgPack, [0xd4'u8, 7, 0xaa])

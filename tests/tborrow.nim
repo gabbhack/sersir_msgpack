@@ -9,13 +9,18 @@ proc firstChar(data: openArray[char]): uint {.raises: SerdeFailure.} =
 proc firstByte(data: openArray[byte]): uint {.raises: SerdeFailure.} =
   if data.len == 0: reject(invalidValue, "empty payload")
   result = cast[uint](addr data[0])
-proc textAddr[D: Deserializer](d: var D): uint {.raises: SerdeFailure.} = d.readChars(firstChar)
-proc binaryAddr[D: Deserializer](d: var D): uint {.raises: SerdeFailure.} = d.readByteSlice(firstByte)
+type
+  TextAddr = object
+  BinaryAddr = object
+proc deserialize[D: Deserializer](d: var D; t: typedesc[uint]; c: typedesc[TextAddr]): uint {.raises: SerdeFailure.} =
+  d.readChars(firstChar)
+proc deserialize[D: Deserializer](d: var D; t: typedesc[uint]; c: typedesc[BinaryAddr]): uint {.raises: SerdeFailure.} =
+  d.readByteSlice(firstByte)
 
 type
-  Capture {.serde.} = object
-    t {.deserializeWith(textAddr).}: uint
-    b {.deserializeWith(binaryAddr).}: uint
+  Capture {.deserialize.} = object
+    t {.with(TextAddr).}: uint
+    b {.with(BinaryAddr).}: uint
     id: int
   Row[T, B] {.serde.} = object
     t: T

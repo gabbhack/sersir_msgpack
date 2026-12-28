@@ -23,10 +23,13 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           repository: gabbhack/sersir
-          ref: 7e70befb087a96921e146b9a3b028fbbcc5558fc
+          ref: 66d8889b1f894bfc6b1b4cf3a4d27782850db401
           path: sersir
           persist-credentials: false
       - uses: ./sersir/.github/actions/nimony
         with:
           track: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'latest' || 'pinned' }}
+      - name: Check adapter-first Pnak installation
+        if: github.event_name == 'pull_request' || github.event_name == 'push'
+        run: sersir_msgpack/tests/pnak.sh
       - run: sersir/tools/ci.sh test sersir_msgpack
