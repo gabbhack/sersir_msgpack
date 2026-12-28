@@ -1,11 +1,32 @@
-# Unreleased
+# 1.0.0-rc.1 · Protocol 4
+
+- Add [the MessagePack guide](docs/guide.md), [llms.txt](llms.txt) and
+  [runnable examples](examples/README.md) for binary records, borrowed
+  fields, map keys and consecutive messages.
+- Fall back to ordinary text validation for non-ASCII key hints. End record
+  iteration at or beyond the declared width.
+
+- Require Sersir Protocol 4 (`NamedLayout`, `NamedField`, single `nextMatchedField`).
+  Upgrade the core and adapter together.
+- Split exact MessagePack marker probing (`peekMsgKind: MsgKind`, used by `skipValue`
+  and `sersir_msgpack/value`) from protocol `KindReader.peekKind: ValueKind`
+  (`vkNumber`, `vkBytes`, `vkExtension`, reserved `0xc1` -> `invalidSyntax`).
+- Eliminate heap string allocations for silently skipped unknown keys in
+  `nextMatchedField` (`0` allocations on `Row` and `Empty`) and add bounded `fixstr`
+  expected-key hint fast path.
+- Adopt shared `sersir/binary.takeBytes` length-check helper while keeping MessagePack
+  cursor, budgets, big-endian decoding and extensions separate.
+- Add standalone Pnak verification (`tests/pnak.sh`, `tests/installed.nim`) and
+  pinned CI step.
+
+# Historical pre-1.0 · Protocol 3 (superseded)
 
 - Require Sersir Protocol 3. Upgrade the core and adapter together. Live
   cursors and writers are move-only. The wire representation is unchanged.
 - Keep integer widths explicit and route dynamic arrays through the
   sequence codec. Map order, arbitrary keys and duplicate keys are preserved.
 
-# 1.0.0-rc
+# Historical 1.0.0-rc · Protocol 2 (superseded)
 
 - Add an MIT license and a Pnak manifest that pulls in Sersir.
 
