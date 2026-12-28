@@ -1,30 +1,30 @@
 # Sersir MessagePack
 
-> Named binary records, native bytes, extensions and timestamps for Nimony 0.6.5 (e5cbbd77) with Sersir Protocol 4.
+> Read and write named records, binary payloads, integer map keys and timestamps on Nimony 0.6.5 (e5cbbd77). The adapter brings in Sersir Protocol 4.
 
-Install `sersir_msgpack` with Pnak. Import `sersir, sersir_msgpack`. Use `{.serde.}` on the model. Start with `fromMsgPack(bytes, T)` and `toMsgPack(value)`. Validate a standalone example with `nimony c -r file.nim` and `nimony n -r file.nim`.
+For the 1.0 candidate, add `requires "https://github.com/gabbhack/sersir_msgpack#release/1.0-work"` to `app.nimble` and run `pnak fetch`. After 1.0 reaches `main`, omit the branch suffix in new projects. Run a program with `nimony c -r file.nim` or `nimony n -r file.nim`.
 
-- A complete read consumes exactly one message. Use `sersir_msgpack/reader` for consecutive messages. Use `string` for UTF-8 and `seq[byte]` for binary. Fixed byte arrays encode as arrays of integers.
-- Typed records have string keys. For a typed table import `std/tables` and `sersir/maps`. For arbitrary keys and duplicate pairs import `sersir_msgpack/value` and read `Value`.
-- Prefer owned fields. Resolve experimental `TextSpan` and `ByteSpan` through their original document. Pass that document to the writer.
-- Pass finite `DecodeLimits` to readers. Catch `SerdeFailure` at the boundary and inspect `diagnostic(failure)`. After failure discard the cursor.
+- Import `sersir, sersir_msgpack`. Mark models with `{.serde.}`. Use `toMsgPack(value)` and `fromMsgPack(data, T)` for a single message. Use `sersir_msgpack/reader` for consecutive messages.
+- Records match field names. For unique keys of one type import `std/tables` and `sersir/maps`. For arbitrary keys and repeated pairs import `sersir_msgpack/value` and read `Value`.
+- Use `string` for UTF-8, `seq[byte]` for binary and `array[N, byte]` for individual numbers. Resolve experimental `TextSpan` and `ByteSpan` on the original document. Keep input stable. Pass the whole document to the writer.
+- Set finite `DecodeLimits`. Catch `SerdeFailure` at the boundary, inspect `diagnostic(failure)` and discard a failed cursor.
 
 ## Guides
 
-- [Installation](https://gabbhack.github.io/sersir/guide/start.md)
+- [Set up Nimony and Pnak](https://gabbhack.github.io/sersir/guide/compiler.md)
 - [MessagePack guide](https://gabbhack.github.io/sersir/msgpack/index.md)
 - [Wire types, marker widths and timestamps](https://gabbhack.github.io/sersir/msgpack/wire.md)
-- [Buffers, limits, flat records and maps](https://gabbhack.github.io/sersir/msgpack/recipes.md)
+- [Aggregate a batch, reuse buffers and keep a flat record](https://gabbhack.github.io/sersir/msgpack/recipes.md)
 - [Write a codec](https://gabbhack.github.io/sersir/guide/codecs.md)
 - [API](https://gabbhack.github.io/sersir/api/sersir_msgpack.html)
 - [Dynamic value API](https://gabbhack.github.io/sersir/api/sersir_msgpack/value.html)
 
 ## Tested programs
 
-- [Check the bytes of a record](https://gabbhack.github.io/sersir/msgpack/examples/reading.nim)
+- [Read just the fields needed for a battery alert](https://gabbhack.github.io/sersir/msgpack/examples/reading.nim)
 - [Forward a borrowed document](https://gabbhack.github.io/sersir/msgpack/examples/borrowed.nim)
-- [Handle duplicate keys](https://gabbhack.github.io/sersir/msgpack/examples/maps.nim)
-- [Read consecutive messages](https://gabbhack.github.io/sersir/msgpack/examples/cursor.nim)
+- [Report two sensors on the same channel](https://gabbhack.github.io/sersir/msgpack/examples/maps.nim)
+- [Read consecutive messages and skip a details map](https://gabbhack.github.io/sersir/msgpack/examples/cursor.nim)
 
 ## Optional
 

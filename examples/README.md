@@ -1,20 +1,24 @@
 # MessagePack examples
 
-Run from the `sersir_msgpack` repository root with Nimony 0.6.5 and the
-Sersir core checked out at `../sersir`.
+Copy [reading.nim](reading.nim) into an empty directory. With
+[Nimony 0.6.5](https://github.com/nim-lang/nimony/commit/e5cbbd7794d574cfa4be22057ba1f9c851d80b74)
+and Pnak on your path, run the following there.
 
 ```sh
-nimony c -r --path:src --path:../sersir/src examples/reading.nim
+echo 'requires "https://github.com/gabbhack/sersir_msgpack#release/1.0-work"' >> app.nimble
+pnak fetch
+nimony c -r reading.nim
 ```
 
-Each file runs independently. Replace `reading.nim` with any file below.
-Use `n` in place of `c` for the native backend.
+Each file runs on its own. Copy another example into the same directory
+and replace `reading.nim` in the last command. Use `nimony n -r` for the
+native backend. See [installation](../README.md#install) once 1.0 is on `main`.
 
-| Example | What it shows |
+| Example | What you'll do |
 | --- | --- |
-| [reading.nim](reading.nim) | Encode a reading as a map and decode the typed fields. |
-| [borrowed.nim](borrowed.nim) | Forward text and binary payloads using one borrowed document. |
-| [maps.nim](maps.nim) | Compare duplicate integer keys in a typed table and a `Value` tree. |
-| [cursor.nim](cursor.nim) | Read consecutive messages, skipping an optional details map. |
+| [reading.nim](reading.nim) | Read just the fields needed for a low battery alert. |
+| [cursor.nim](cursor.nim) | Check device status and skip an optional details map. |
+| [maps.nim](maps.nim) | Report both sensor names when two sensors claim the same channel. |
+| [borrowed.nim](borrowed.nim) | Forward samples from one device without copying them into a new model. |
 
-[MessagePack guide](../docs/guide.md) · [Package overview](../README.md)
+[MessagePack guide](../docs/guide.md) · [Recipes](../docs/recipes.md) · [Wire format](../docs/wire.md)

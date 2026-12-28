@@ -1,124 +1,139 @@
 # MessagePack recipes
 
-Each block is a complete program. After [installing the adapter](../README.md#install),
+Each block runs on its own. After [installation](../README.md#install),
 save one as `example.nim` and run `nimony c -r example.nim`.
 
-## Read owned and borrowed fields
+## Total a batch
 
-Use text and byte spans when the result lives only as long as the input.
-
-```nim
-import std/assertions
-import sersir
-import sersir_msgpack
-
-type Packet[T, B] {.serde.} = object
-  name: T
-  raw: B
-let packet = Packet[string, seq[byte]](name: "Ada", raw: @[0'u8, 255])
-try:
-  let bytes = toMsgPack(packet)
-  let row = fromMsgPack(bytes, Packet[string, seq[byte]])
-  assert row.name == "Ada" and row.raw == packet.raw
-  let doc = fromMsgPackBorrowed(bytes, Packet[TextSpan, ByteSpan])
-  assert doc[doc.value.name] == "Ada"
-  assert doc[doc.value.raw] == [0'u8, 255]
-  assert toMsgPack(doc) == bytes
-except SerdeFailure as e: panic diagnostic(e).message
-```
-
-Pass the whole borrowed document to the writer so it can resolve each span.
-See the [guide](guide.md) for lifetimes and restrictions.
-
-## Reuse output storage
+Read the quantities in a MessagePack array and count shipped items without
+building a second sequence.
 
 ```nim
-import std/assertions
-import sersir_msgpack
+import std/syncio
+import sersir, sersir/series, sersir_msgpack/reader, sersir_msgpack
 
-var output = newSeqOfCap[byte](128)
+proc addUnits(total: var int, units: sink int) {.raises: SerdeFailure.} =
+  total += units
+
 try:
-  for n in 1..3:
-    toMsgPackInto(output, n)
-    assert output == toMsgPack(n)
-except SerdeFailure as failure: panic diagnostic(failure).message
-```
-
-Consume each message before the next write. Keep the output separate from
-the source. A failed write leaves the buffer empty and ready for reuse.
-
-## Bound untrusted input
-
-This policy limits the entire message, including unknown fields.
-
-```nim
-import std/assertions
-import sersir_msgpack
-
-let policy = DecodeLimits(maxDepth: 8, maxItems: 100, maxTotalItems: 500,
-    maxStringBytes: 256, maxBinaryBytes: 4096, maxInputBytes: 16384)
-try:
-  let names = fromMsgPack([0x91'u8, 0xa2, 72, 105], seq[string], limits = policy)
-  assert names == @["Hi"]
-except SerdeFailure as failure: panic diagnostic(failure).message
-```
-
-## Project a record
-
-The [core generator](https://github.com/gabbhack/sersir/blob/8f68e8ed0786a5ae5b4a61a0f5d2b7a2e3e1b49f/docs/annotations.md#transparent-wrappers-and-flat-records)
-exposes `id` directly. Neither `header` nor `value` adds a key, path
-segment or level of nesting. Borrowed fields still point into the input.
-
-```nim
-import sersir, sersir_msgpack, std/assertions
-type
-  Id {.serde(transparent).} = object
-    value: int
-  Header {.serde(flattenable).} = object
-    id: Id
-  Row {.serde.} = object
-    header {.flatten.}: Header
-let row = Row(header: Header(id: Id(value: 7)))
-try:
-  let wire = @[0x81'u8, 0xa2, 105, 100, 7]
-  assert toMsgPack(row) == wire
-  assert fromMsgPack(wire, Row).header.id.value == 7
+  let data = toMsgPack(@[3, 5, 2])
+  var cursor = reader(data)
+  var total = 0
+  let count = cursor.readSeries(int, total, addUnits)
+  cursor.finishRead()
+  echo count, " orders, ", total, " items"
 except SerdeFailure as failure:
   panic diagnostic(failure).message
 ```
 
-## Read maps with non-string keys
+Output: `3 orders, 10 items`
 
-Use a typed table if keys are unique and have a single known type.
+`readSeries` calls `addUnits` once per element. A failure stops the loop.
+Earlier callbacks have already run, so publish the total only after
+`finishRead()` succeeds. The input must fit in memory. To write an array
+incrementally, give `writeSeries` the exact count up front.
 
-```nim
-import std/[assertions, tables]
-import sersir/maps
-import sersir_msgpack
+## Read owned and borrowed fields
 
-# Decode an integer key directly from the map.
-let wire = [0x81'u8, 0xfe, 0xa1, 122]
-try:
-  let table = fromMsgPack(wire, Table[int, string])
-  assert table.getOrDefault(-2, "") == "z"
-except SerdeFailure as e: panic diagnostic(e).message
-```
-
-Use the optional `Value` tree for structured keys or duplicate entries.
-It preserves each pair in order. The typed API loads this module only
-when explicitly imported.
+A printer only needs to keep jobs addressed to it. Inspect the destination
+in place and copy a matching job into an owned value for the queue.
 
 ```nim
-import std/assertions
+import std/syncio
 import sersir_msgpack
-import sersir_msgpack/value
 
-# Two entries with the same array key: [1] -> true, [1] -> nil.
-let wire = [0x82'u8, 0x91, 1, 0xc3, 0x91, 1, 0xc0]
+type
+  Job = tuple[printer: string, label: seq[byte]]
+  JobView = tuple[printer: TextSpan, label: ByteSpan]
+
 try:
-  let root = fromMsgPack(wire, Value)
-  case root
-  of MapValue(pairs): assert pairs.len == 2
-  else: assert false
-except SerdeFailure as e: panic diagnostic(e).message
+  let input = toMsgPack((printer: "packing", label: @[1'u8, 3, 5]))
+  let doc = fromMsgPackBorrowed(input, JobView)
+  if doc[doc.value.printer] == "packing":
+    let queued = fromMsgPack(input, Job)
+    echo "Queued label for ", queued.printer
+except SerdeFailure as failure:
+  panic diagnostic(failure).message
 ```
+
+Output: `Queued label for packing`
+
+Borrowing is experimental. Keep the document by value and the input stable.
+Use the original document to resolve offsets such as `doc[doc.value.label]`.
+Containers can hold offsets like `seq[TextSpan]`. Avoid retaining raw slices
+in a `seq` or `ref`.
+
+If you only forward a job, pass the whole document to the writer.
+[borrowed.nim](../examples/borrowed.nim) shows how to do that with a
+separate output buffer.
+
+## Reuse output storage
+
+Encode a series of independent parcels. Here an immediate read stands in
+for the tracking service that consumes each message.
+
+```nim
+import std/syncio
+import sersir, sersir_msgpack
+
+type Parcel {.serde.} = object
+  order: int
+  tracked: bool
+
+let parcels = [Parcel(order: 42, tracked: true), Parcel(order: 57, tracked: false)]
+var output = newSeqOfCap[byte](128)
+try:
+  for parcel in parcels:
+    toMsgPackInto(output, parcel)
+    let delivery = fromMsgPack(output, Parcel)
+    if delivery.tracked:
+      echo "Track order ", delivery.order
+except SerdeFailure as failure:
+  panic diagnostic(failure).message
+```
+
+Output: `Track order 42`
+
+`toMsgPackInto` replaces the buffer contents. Send or consume each message
+before the next write. Keep the buffer separate from the source.
+A `SerdeFailure` leaves the buffer empty and ready for reuse.
+
+## Keep a flat message when the model changes
+
+A label printer expects `order` and `courier` at the top level. You can
+group shared fields into a header and give each order ID a dedicated type
+without changing the printer.
+
+```nim
+import std/syncio
+import sersir, sersir_msgpack
+
+type
+  OrderId {.serde(transparent).} = object
+    value: int
+  Header {.serde(flattenable).} = object
+    order: OrderId
+  Shipment {.serde.} = object
+    header {.flatten.}: Header
+    courier: string
+  OldLabel {.serde.} = object
+    order: int
+    courier: string
+
+try:
+  let header = Header(order: OrderId(value: 42))
+  let data = toMsgPack(Shipment(header: header, courier: "DHL"))
+  let label = fromMsgPack(data, OldLabel)
+  echo label.courier, " label for order ", label.order
+except SerdeFailure as failure:
+  panic diagnostic(failure).message
+```
+
+Output: `DHL label for order 42`
+
+`flatten` exposes the header fields in the enclosing map. `transparent`
+writes the order number directly. Neither wrapper adds a key, a path
+segment or a level of nesting. See
+[transparent wrappers and flat records](https://github.com/gabbhack/sersir/blob/96204f2361a50448ca4532f968c076cedda4f55a/docs/annotations.md#transparent-wrappers-and-flat-records).
+
+[Read numeric map keys](guide.md#choose-a-map-representation) · [Handle duplicates](../examples/maps.nim) · [Limit input](guide.md#decode-limits)
