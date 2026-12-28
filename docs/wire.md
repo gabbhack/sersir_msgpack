@@ -15,7 +15,7 @@ non-minimal input may shrink and positive signed integers may become unsigned.
 | `seq[byte]`, `ByteSpan` | bin | Not interchangeable with str or an array of integers. `byte` aliases `uint8`. |
 | `openArray[char]`, `openArray[byte]` | str, bin | Write-only slices. For a scoped read use `readChars` or `readByteSlice`. |
 | Other `seq`, all fixed arrays, tuples | array | Fixed products require exact arity. Use `array[N, byte]` for a fixed array of numbers. |
-| Object, native sum | map | String fields. The default is `{constructor: {fields...}}`. [Other layouts](https://github.com/gabbhack/sersir/blob/580197eadac5193667cdea50666e4581585ec85a/docs/models.md#choose-a-named-sum-layout) need a leading tag or disjoint field names. |
+| Object, native sum | map | String fields. The default is `{constructor: {fields...}}`. [Other layouts](https://github.com/gabbhack/sersir/blob/9db136f8667a9573eff1ce4b85eb033202b3fcc4/docs/models.md#choose-a-named-sum-layout) need a leading tag or disjoint field names. |
 | `Table[K,V]` | map | Count pairs. No conversion of arbitrary keys to strings. |
 | `Extension` | fixext or ext | Opaque payload, signed code. Applications should use 0..127. Code -1 requires `Timestamp`. |
 | `Timestamp` | ext -1 | UTC seconds since the Unix epoch plus 0..999999999 nanoseconds. |
@@ -37,7 +37,7 @@ It preserves semantics, not arbitrary marker choices.
   remaining input before slicing or allocating. A container needs at least
   one marker per child (two per map pair). Never reserve from an unchecked
   prefix. The writer rejects lengths beyond `uint32`.
-- [Decode limits](../README.md#bound-untrusted-input) apply to all reads.
+- [Decode limits](guide.md#decode-limits) apply to all reads.
   `maxDepth` counts open arrays and maps up to a hard ceiling of 128.
   `maxItems` caps each container and `maxTotalItems` caps the sum of their
   counts. Each element or map pair (including record fields) costs one item.

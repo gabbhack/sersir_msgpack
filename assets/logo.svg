@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" role="img" aria-labelledby="title">
+  <title id="title">Sersir MessagePack</title>
+  <path fill="#414cbe" d="M8 27q0-3 4-5L45 4q3-2 6 0l14 8-41 23v20l7-4V39l41-23 13 7q3 2 3 5v39q0 4-3 6L51 92q-3 2-6 0L11 73q-3-2-3-6z"/>
+  <path fill="#828dff" d="m9 24 15 8v23l7-4 7 4V40l10 6v47q-1 0-3-1L11 73q-3-2-3-6V27q0-2 1-3zM31 39l41-23 13 7q2 1 2 2L48 47z"/>
+</svg>
