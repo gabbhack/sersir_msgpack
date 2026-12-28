@@ -14,7 +14,7 @@
 
 ## Install
 
-Set up [Nimony and Pnak](https://github.com/gabbhack/sersir/blob/9abf147d161c459f8d4909c028f3af64e46a09c5/docs/compiler.md),
+Set up [Nimony and Pnak](https://github.com/gabbhack/sersir/blob/165ce2269faf6ff64f638c883286b3c438e4df56/docs/compiler.md),
 then fetch MessagePack in a new directory.
 
 ```sh
@@ -24,8 +24,8 @@ pnak fetch
 
 ## Read a product from a cache
 
-Store an inventory snapshot and look up how many items are left.
-Save this as `example.nim` and run `nimony c -r example.nim`.
+Save this inventory lookup as `example.nim`. Run `nimony c -r example.nim`
+to see how many units remain in stock.
 
 ```nim
 import std/syncio
@@ -54,6 +54,6 @@ adds more.
 
 - [Choose between a record, a table and a tree](docs/guide.md#choose-a-map-representation)
 - [Process a batch](docs/recipes.md) · [Read consecutive messages](examples/cursor.nim) · [Set limits](docs/guide.md#bound-a-binary-payload)
-- [Wire format](docs/wire.md) · [Write a codec](https://github.com/gabbhack/sersir/blob/9abf147d161c459f8d4909c028f3af64e46a09c5/docs/codecs.md) · [Contributing](CONTRIBUTING.md)
+- [Wire format](docs/wire.md) · [Write a codec](https://github.com/gabbhack/sersir/blob/165ce2269faf6ff64f638c883286b3c438e4df56/docs/codecs.md) · [Contributing](CONTRIBUTING.md)
 
 [1.0.0-rc.1](CHANGELOG.md) · [Protocol 4](sersir_msgpack.nimble) · [MIT](LICENSE)

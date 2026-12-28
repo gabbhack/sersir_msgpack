@@ -1,12 +1,12 @@
 # Sersir MessagePack
 
-> Read and write named records, binary payloads, integer map keys and timestamps on Nimony 0.6.5 (e5cbbd77). The adapter brings in Sersir Protocol 4.
+> Read and write named records, binary payloads, integer map keys and timestamps on Nimony 0.6.5 (e5cbbd77). The core implements Protocol 4.
 
-Add `requires "https://github.com/gabbhack/sersir_msgpack"` to `app.nimble` and run `pnak fetch`. Run a program with `nimony c -r file.nim` or `nimony n -r file.nim`.
+Add `requires "https://github.com/gabbhack/sersir_msgpack"` to `app.nimble` and run `pnak fetch`. Check the duplicate-key example with `nimony c -r maps.nim` or `nimony n -r maps.nim`.
 
-- Import `sersir, sersir_msgpack`. Mark models with `{.serde.}`. Use `toMsgPack(value)` and `fromMsgPack(data, T)` for a single message. Use `sersir_msgpack/reader` for consecutive messages.
+- Import `sersir, sersir_msgpack`. Use `{.serde.}` for a record with named fields. Use `toMsgPack(value)` and `fromMsgPack(data, T)` for a single message. Use `sersir_msgpack/reader` for consecutive messages.
 - Records match field names. For unique keys of one type import `std/tables` and `sersir/maps`. For arbitrary keys and repeated pairs import `sersir_msgpack/value` and read `Value`.
-- Use `string` for UTF-8, `seq[byte]` for binary and `array[N, byte]` for individual numbers. The borrowing API is unstable. Resolve `TextSpan` and `ByteSpan` on the original document. Keep input stable. Pass the whole document to the writer.
+- Use `string` for UTF-8, `seq[byte]` for binary and `array[N, byte]` for individual numbers. With the unstable borrowing API, resolve `TextSpan` and `ByteSpan` against unchanged input. Forward the complete document with `toMsgPackInto(output, doc)`.
 - Set finite `DecodeLimits`. Catch `SerdeFailure` at the boundary, inspect `diagnostic(failure)` and discard a failed cursor.
 
 ## Guides
