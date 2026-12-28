@@ -14,9 +14,8 @@
 
 ## Install
 
-Use [Nimony 0.6.5](https://github.com/nim-lang/nimony/commit/e5cbbd7794d574cfa4be22057ba1f9c851d80b74) on Linux x86-64.
-[Pnak](https://nimony.org/tools.html#pnak) fetches the matching [Sersir core](https://github.com/gabbhack/sersir).
-Run these commands in an empty directory.
+Set up [Nimony and Pnak](https://github.com/gabbhack/sersir/blob/9abf147d161c459f8d4909c028f3af64e46a09c5/docs/compiler.md),
+then fetch MessagePack in a new directory.
 
 ```sh
 echo 'requires "https://github.com/gabbhack/sersir_msgpack"' >> app.nimble
@@ -49,12 +48,12 @@ Output: `A17 has 3 units left`
 
 MessagePack stores `sku` and `stock` by name. A client can
 [read just the fields it needs](examples/reading.nim) even if the producer
-adds more. Use `string` for UTF-8 text and `seq[byte]` for binary payloads.
+adds more.
 
 ## Go further
 
 - [Choose between a record, a table and a tree](docs/guide.md#choose-a-map-representation)
-- [Process a batch](docs/recipes.md) · [Read consecutive messages](examples/cursor.nim) · [Set limits](docs/guide.md#decode-limits)
-- [Wire format](docs/wire.md) · [Write a codec](https://github.com/gabbhack/sersir/blob/06758861763ceab02e776ac3c567645825c6c323/docs/codecs.md) · [Contributing](CONTRIBUTING.md)
+- [Process a batch](docs/recipes.md) · [Read consecutive messages](examples/cursor.nim) · [Set limits](docs/guide.md#bound-a-binary-payload)
+- [Wire format](docs/wire.md) · [Write a codec](https://github.com/gabbhack/sersir/blob/9abf147d161c459f8d4909c028f3af64e46a09c5/docs/codecs.md) · [Contributing](CONTRIBUTING.md)
 
 [1.0.0-rc.1](CHANGELOG.md) · [Protocol 4](sersir_msgpack.nimble) · [MIT](LICENSE)

@@ -1,8 +1,5 @@
 # MessagePack recipes
 
-Each block runs on its own. After [installation](../README.md#install),
-save one as `example.nim` and run `nimony c -r example.nim`.
-
 ## Total a batch
 
 Read the quantities in a MessagePack array and count shipped items without
@@ -58,14 +55,9 @@ except SerdeFailure as failure:
 
 Output: `Queued label for packing`
 
-The borrowing API is unstable. Keep the document by value and the input stable.
-Use the original document to resolve offsets such as `doc[doc.value.label]`.
-Containers can hold offsets like `seq[TextSpan]`. Avoid retaining raw slices
-in a `seq` or `ref`.
-
-If you only forward a job, pass the whole document to the writer.
-[borrowed.nim](../examples/borrowed.nim) shows how to do that with a
-separate output buffer.
+Keep the original input alive and unchanged. The [borrowing API](https://github.com/gabbhack/sersir/blob/9abf147d161c459f8d4909c028f3af64e46a09c5/docs/ownership.md#borrow-a-document)
+is unstable. To forward a job without a second decode,
+[write the whole document](../examples/borrowed.nim).
 
 ## Reuse output storage
 
@@ -94,46 +86,5 @@ except SerdeFailure as failure:
 
 Output: `Track order 42`
 
-`toMsgPackInto` replaces the buffer contents. Send or consume each message
-before the next write. Keep the buffer separate from the source.
-A `SerdeFailure` leaves the buffer empty and ready for reuse.
-
-## Keep a flat message when the model changes
-
-A label printer expects `order` and `courier` at the top level. You can
-group shared fields into a header and give each order ID a dedicated type
-without changing the printer.
-
-```nim
-import std/syncio
-import sersir, sersir_msgpack
-
-type
-  OrderId {.serde(transparent).} = object
-    value: int
-  Header {.serde(flattenable).} = object
-    order: OrderId
-  Shipment {.serde.} = object
-    header {.flatten.}: Header
-    courier: string
-  OldLabel {.serde.} = object
-    order: int
-    courier: string
-
-try:
-  let header = Header(order: OrderId(value: 42))
-  let data = toMsgPack(Shipment(header: header, courier: "DHL"))
-  let label = fromMsgPack(data, OldLabel)
-  echo label.courier, " label for order ", label.order
-except SerdeFailure as failure:
-  panic diagnostic(failure).message
-```
-
-Output: `DHL label for order 42`
-
-`flatten` exposes the header fields in the enclosing map. `transparent`
-writes the order number directly. Neither wrapper adds a key, a path
-segment or a level of nesting. See
-[transparent wrappers and flat records](https://github.com/gabbhack/sersir/blob/06758861763ceab02e776ac3c567645825c6c323/docs/annotations.md#transparent-wrappers-and-flat-records).
-
-[Read numeric map keys](guide.md#choose-a-map-representation) · [Handle duplicates](../examples/maps.nim) · [Limit input](guide.md#decode-limits)
+Use a [separate buffer](https://github.com/gabbhack/sersir/blob/9abf147d161c459f8d4909c028f3af64e46a09c5/docs/ownership.md#reuse-a-writer-buffer)
+for output. Send each parcel before encoding the next one.
