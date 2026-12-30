@@ -1,7 +1,15 @@
 import std/assertions
 import sersir_msgpack, checkcalls
+from sersir_msgpack/reader import MsgReader
 from sersir/protocol import invalidSyntax, trailingData, invalidValue
 from boundarymodel import Reading
+
+# A custom codec returning a default cannot turn an empty slice into a message.
+type NoRead = object
+proc deserialize*(d: var MsgReader; t: typedesc[NoRead]): NoRead {.raises: SerdeFailure.} = NoRead()
+let empty: seq[byte] = @[]
+assert rejected(fromMsgPack(empty, NoRead)).kind == invalidSyntax
+assert rejected(fromMsgPackBorrowed(empty, NoRead)).kind == invalidSyntax
 
 let input = [7'u8]
 assert int(must(fromMsgPack(input, Reading))) == 8

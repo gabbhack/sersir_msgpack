@@ -332,6 +332,7 @@ proc skipValue*(d: var MsgReader) {.raises: SerdeFailure.} =
 func finishRead*(d: var MsgReader) {.raises: SerdeFailure.} =
   if d.depth != 0: reject(invalidSyntax, "unfinished container")
   if d.pos != d.view.bytes.len: reject(trailingData, "trailing MessagePack data")
+  if d.pos == 0: reject(invalidSyntax, "empty MessagePack input")
 
 proc fromMsgPack*[T: Deserializable[MsgReader]](input: openArray[byte]; t: typedesc[T];
     limits = DefaultDecodeLimits): T {.raises: SerdeFailure.} =
