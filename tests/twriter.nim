@@ -17,13 +17,20 @@ assert must(toMsgPack(X(x: tab))) == @[0x81'u8, 161, 120, 0x81, 254, 161, 122]
 when MsgWriter isnot StaticField:
   {.error: "expected static field support".}
 
+func takeIndex(i: var int): RecordPosition =
+  result = RecordPosition(i)
+  inc i
+
 try:
   var s = writer()
+  var i = 0
   const key = "a"
   s.beginRecord(2)
-  s.writeStaticField(RecordPosition(0), "é")
+  s.writeStaticField(takeIndex(i), "é")
+  assert i == 1
   s.writeBool(true)
-  s.writeStaticField(RecordPosition(1), key)
+  s.writeStaticField(takeIndex(i), key)
+  assert i == 2
   s.writeBool(false)
   s.endRecord()
   assert s.finishWrite() == @[0x82'u8, 0xa2, 0xc3, 0xa9, 0xc3, 0xa1, 97, 0xc2]

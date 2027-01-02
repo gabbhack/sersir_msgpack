@@ -25,17 +25,22 @@ func writer*(): MsgWriter =
 # Keep the empty buffer and framing state in the same scope as writer().
 template boundWriter(source: openArray[byte]): MsgWriter = MsgWriter(bound: true, input: source)
 
-func word(s: var MsgWriter; n: uint64; width: int) =
+func put(s: var MsgWriter; b: byte) {.inline, raises: SerdeFailure.} =
+  let before = s.buf.len
+  s.buf.add b
+  if s.buf.len == before: reject(outOfRange, "cannot grow MessagePack buffer")
+
+func word(s: var MsgWriter; n: uint64; width: int) {.raises: SerdeFailure.} =
   var shift = (width - 1) * 8
   while shift >= 0:
-    s.buf.add byte((n shr shift) and 255)
+    s.put byte((n shr shift) and 255)
     shift -= 8
 
-func token(s: var MsgWriter; tag: byte) =
+func token(s: var MsgWriter; tag: byte) {.raises: SerdeFailure.} =
   s.pendingSome = false
-  s.buf.add tag
+  s.put tag
 
-func writeBool*(s: var MsgWriter; x: bool) =
+func writeBool*(s: var MsgWriter; x: bool) {.raises: SerdeFailure.} =
   ## Write a true or false marker.
   s.token(if x: 0xc3'u8 else: 0xc2'u8)
 
@@ -45,12 +50,12 @@ func writePresence*(s: var MsgWriter; present: bool) {.raises: SerdeFailure.} =
   elif s.pendingSome: reject(unsupportedValue, "some(nil) is ambiguous")
   else: s.token(0xc0)
 
-func writeUInt*(s: var MsgWriter; x: uint64) =
+func writeUInt*(s: var MsgWriter; x: uint64) {.raises: SerdeFailure.} =
   ## Write an unsigned integer in its shortest form.
   if x < 128: s.token(byte(x))
   elif x <= 255:
     s.token(0xcc)
-    s.buf.add byte(x)
+    s.put byte(x)
   elif x <= 65535:
     s.token(0xcd)
     s.word(x, 2)
@@ -66,13 +71,13 @@ func writeUInt*(s: var MsgWriter; x: uint64) =
 func bits(x: int64): uint64 {.inline.} =
   if x < 0: not uint64(not x) else: uint64(x)
 
-func writeInt*(s: var MsgWriter; x: int64) =
+func writeInt*(s: var MsgWriter; x: int64) {.raises: SerdeFailure.} =
   ## Write a signed integer in its shortest form.
   if x >= 0: s.writeUInt(uint64(x))
   elif x >= -32: s.token(byte(x+256))
   elif x >= -128:
     s.token(0xd0)
-    s.buf.add byte(x+256)
+    s.put byte(x+256)
   elif x >= -32768:
     s.token(0xd1)
     s.word(bits(x), 2)
@@ -83,7 +88,7 @@ func writeInt*(s: var MsgWriter; x: int64) =
     s.token(0xd3)
     s.word(bits(x), 8)
 
-func writeFloat*[F: SomeFloat](s: var MsgWriter; x: F) =
+func writeFloat*[F: SomeFloat](s: var MsgWriter; x: F) {.raises: SerdeFailure.} =
   ## Preserve the floating-point width and IEEE 754 bits.
   when F is float32:
     s.token(0xca)
@@ -96,7 +101,7 @@ func size(s: var MsgWriter; n, tag8, tag16: int) {.raises: SerdeFailure.} =
   if n < 0 or uint64(n) > 0xffffffff'u64: reject(outOfRange, "length outside uint32")
   if tag8 != 0 and n < 256:
     s.token(byte(tag8))
-    s.buf.add byte(n)
+    s.put byte(n)
   elif n <= 65535:
     s.token(byte(tag16))
     s.word(uint64(n), 2)
@@ -155,7 +160,7 @@ func serialize*(s: var MsgWriter; x: Extension) {.raises: SerdeFailure.} =
   of 8: s.token(0xd7)
   of 16: s.token(0xd8)
   else: s.size(x.data.len, 0xc7, 0xc8)
-  s.buf.add byte(bits(int64(x.code)) and 255)
+  s.put byte(bits(int64(x.code)) and 255)
   s.payload(x.data)
 
 func serialize*(s: var MsgWriter; x: Timestamp) {.raises: SerdeFailure.} =
@@ -164,16 +169,16 @@ func serialize*(s: var MsgWriter; x: Timestamp) {.raises: SerdeFailure.} =
   if x.seconds >= 0 and x.seconds < (1'i64 shl 34):
     if x.nanoseconds == 0 and x.seconds <= 0xffffffff'i64:
       s.token(0xd6)
-      s.buf.add 255'u8
+      s.put 255'u8
       s.word(uint64(x.seconds), 4)
     else:
       s.token(0xd7)
-      s.buf.add 255'u8
+      s.put 255'u8
       s.word((uint64(x.nanoseconds) shl 34) or uint64(x.seconds), 8)
   else:
     s.token(0xc7)
-    s.buf.add 12'u8
-    s.buf.add 255'u8
+    s.put 12'u8
+    s.put 255'u8
     s.word(uint64(x.nanoseconds), 4)
     s.word(bits(x.seconds), 8)
 
@@ -232,6 +237,7 @@ template keyCheck(name: static[string]; witness: typed): int {.plugin: "keycheck
 
 template writeStaticField*[P: RecordPosition](s: var MsgWriter; index: P; name: static[string]) =
   ## Validate a field literal at compile time. Reject invalid names only when written.
+  discard index
   if keyCheck(name, (P, )) == -1: s.writeUtf8(name)
   else: s.writeString(name)
 

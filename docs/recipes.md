@@ -92,4 +92,5 @@ Output: `Track order 42`
 Use a [separate buffer](https://github.com/gabbhack/sersir/blob/5b3984ab14894e2879903ced3c46c3feb0b72852/docs/ownership.md#reuse-a-writer-buffer)
 for output. Send each parcel before encoding the next one. If encoding
 fails, `toMsgPackInto` clears the length and keeps the allocation for
-the next message.
+the next message. If the buffer cannot grow, even a single-byte write
+raises `SerdeFailure` with kind `outOfRange`.
