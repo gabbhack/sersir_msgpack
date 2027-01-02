@@ -28,8 +28,9 @@ The writer chooses the smallest form that preserves the instant.
 | 64 bits | Other times with seconds in `0..2^34-1` |
 | 96 bits | Negative seconds and later dates |
 
-The reader rejects other payload lengths and nanosecond values outside
-`0..999999999`.
+The reader accepts longer headers such as `ext8` for a 4-byte payload.
+Only 4-, 8- and 12-byte payloads are valid. Nanoseconds must be
+in `0..999999999`.
 
 ## Match a peer's types
 
@@ -69,6 +70,10 @@ See [how to choose a map representation](guide.md#choose-a-map-representation).
   against the remaining input before slicing or allocating. A container
   needs one marker per child and two per map pair. The writer rejects
   lengths beyond `uint32`.
+- `MaxDepth = 128` caps the number of open arrays, maps and records.
+  The reader uses `min(limits.maxDepth, MaxDepth)` for typed values,
+  trees and skipped values. The writer also stops at 128. Exceeding
+  either limit raises `outOfRange`.
 - [Budget for binary payloads](guide.md#bound-a-binary-payload) and for
   the decoded model. For [diagnostics](https://github.com/gabbhack/sersir/blob/5b3984ab14894e2879903ced3c46c3feb0b72852/docs/limits.md#find-the-failing-field),
   string keys use RFC 6901 escaping. Other map entries use `/i/key` or `/i/value`.
@@ -83,4 +88,7 @@ consumes one value. [See the cursor in use](../examples/cursor.nim).
 
 Call `finishRead()` after the last value and discard the cursor on
 failure. A [custom writer](https://github.com/gabbhack/sersir/blob/5b3984ab14894e2879903ced3c46c3feb0b72852/docs/codecs.md)
-must honor container counts. The adapter trusts those counts.
+must honor container counts. The adapter trusts those counts. The adapter raises
+`invalidValue` for negative container counts, negative element, pair or
+field lookups, field lookups outside records and attempts to close a
+container with none open.

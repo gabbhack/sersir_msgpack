@@ -1,7 +1,7 @@
 import checkcalls
 import std/assertions
 import sersir
-import sersir_msgpack
+import sersir_msgpack, sersir_msgpack/reader
 
 proc firstChar(data: openArray[char]): uint {.raises: SerdeFailure.} =
   if data.len == 0: reject(invalidValue, "empty id")
@@ -51,3 +51,6 @@ try:
   assert doc[doc.value[1][0]] == "x" and doc[doc.value[1][1]] == [193'u8]
   assert must(toMsgPack(doc)) == messages
 except SerdeFailure as failure: panic diagnostic(failure).message
+
+var plain = reader(wire)
+assert rejected(sersir.decodeBorrowed(wire, plain, Row[TextSpan, ByteSpan])).kind == unsupportedValue

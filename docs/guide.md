@@ -149,3 +149,7 @@ Output: `outOfRange at /data`
 `maxBinaryBytes` also applies to extensions, including timestamps. Input
 size includes all prefixes. Map pairs count once, including pairs in
 skipped values. See [all decode limits](https://github.com/gabbhack/sersir/blob/5b3984ab14894e2879903ced3c46c3feb0b72852/docs/limits.md#bound-a-decode).
+
+The reader and writer allow up to **128** nested arrays, maps and records.
+The root container counts as one. Set `DecodeLimits(maxDepth: 0)` to allow
+only scalars. A larger `maxDepth` cannot raise the adapter's ceiling.

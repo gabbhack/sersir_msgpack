@@ -68,6 +68,13 @@ for i in 0 ..< MaxDepth: nested.add 0x91'u8
 nested.add 0x90'u8
 assert not skip(nested)
 fails(nested, Value, outOfRange)
+let aboveCap = DecodeLimits(maxDepth: MaxDepth + 1)
+assert rejected(fromMsgPack(nested, Value, aboveCap)).kind == outOfRange
+let scalarOnly = DecodeLimits(maxDepth: 0)
+assert must(fromMsgPack([0'u8], int, scalarOnly)) == 0
+assert rejected(fromMsgPack([0x90'u8], seq[int], scalarOnly)).kind == outOfRange
+assert rejected(fromMsgPack([0xc1'u8], seq[int], scalarOnly)).kind == invalidSyntax
+assert rejected(fromMsgPack([0x80'u8], seq[int], scalarOnly)).kind == wrongType
 nested[MaxDepth] = 0xc0
 assert skip(nested)
 try:
@@ -86,3 +93,19 @@ for lead in 0 .. 255:
       discard fromMsgPack(input, Value)
       assert skip(input)
     except SerdeFailure: assert not skip(input)
+
+# Flip each bit of a compound message. Skipping and building a tree must
+# agree on acceptance. Successful decodes must stabilize after one encoding.
+var mutated = message
+for i in 0 ..< message.len:
+  for bit in 0 .. 7:
+    mutated[i] = message[i] xor byte(1 shl bit)
+    try:
+      let tree = fromMsgPack(mutated, Value)
+      assert skip(mutated)
+      let canonical = must(toMsgPack(tree))
+      let decoded = must(fromMsgPack(canonical, Value))
+      assert must(toMsgPack(decoded)) == canonical
+    except SerdeFailure:
+      assert not skip(mutated)
+  mutated[i] = message[i]

@@ -56,6 +56,9 @@ except SerdeFailure as failure:
 Output: `Queued label for packing`
 
 Keep `input` alive and unchanged until the last use of `doc`.
+Use `fromMsgPackBorrowed` for spans. A plain `reader(input)` cannot
+lend spans, so `sersir.decodeBorrowed` with that cursor raises
+`unsupportedValue` when it encounters a `TextSpan` or `ByteSpan`.
 The [unstable borrowing API](https://github.com/gabbhack/sersir/blob/5b3984ab14894e2879903ced3c46c3feb0b72852/docs/ownership.md#borrow-a-document)
 also lets you [forward a job without a second decode](../examples/borrowed.nim).
 
@@ -87,4 +90,6 @@ except SerdeFailure as failure:
 Output: `Track order 42`
 
 Use a [separate buffer](https://github.com/gabbhack/sersir/blob/5b3984ab14894e2879903ced3c46c3feb0b72852/docs/ownership.md#reuse-a-writer-buffer)
-for output. Send each parcel before encoding the next one.
+for output. Send each parcel before encoding the next one. If encoding
+fails, `toMsgPackInto` clears the length and keeps the allocation for
+the next message.

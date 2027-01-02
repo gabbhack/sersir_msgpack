@@ -48,6 +48,16 @@ proc change() =
   except SerdeFailure: discard
 change()
 NIM
+reject overwriteInput "'input' is borrowed and cannot be mutated" <<'NIM'
+import sersir_msgpack
+proc change() =
+  var input = @[0xc4'u8, 1, 120]
+  try:
+    let doc = fromMsgPackBorrowed(input, ByteSpan)
+    toMsgPackInto(input, doc)
+  except SerdeFailure: discard
+change()
+NIM
 reject changeText 'cannot mutate text' <<'NIM'
 import sersir_msgpack
 let input = [0xa1'u8, 120]
