@@ -3,22 +3,24 @@
 import sersir
 import sersir_msgpack/[wire, reader, writer]
 
-type Value* = object
-  case
-  of NilValue: discard
-  of BoolValue: flag*: bool
-  of IntValue: signed*: int64
-  of UIntValue: unsigned*: uint64
-  of Float32Value: single*: float32
-  of Float64Value: double*: float64
-  of StringValue: text*: string
-  of BinaryValue: data*: seq[byte]
-  of ExtValue: extension*: Extension
-  of TimeValue: timestamp*: Timestamp
-  of ArrayValue: items*: seq[Value]
-  of MapValue: pairs*: seq[(Value, Value)]
+type Value* = ## An owned MessagePack tree. Maps preserve arbitrary keys, order and duplicates.
+  object
+    case
+    of NilValue: discard
+    of BoolValue: flag*: bool
+    of IntValue: signed*: int64
+    of UIntValue: unsigned*: uint64
+    of Float32Value: single*: float32
+    of Float64Value: double*: float64
+    of StringValue: text*: string
+    of BinaryValue: data*: seq[byte]
+    of ExtValue: extension*: Extension
+    of TimeValue: timestamp*: Timestamp
+    of ArrayValue: items*: seq[Value]
+    of MapValue: pairs*: seq[(Value, Value)]
 
 proc serialize*(s: var MsgWriter; x: Value) {.raises: SerdeFailure.} =
+  ## Write a tree using the shortest integer and length prefixes.
   case x
   of NilValue(): s.writePresence(false)
   of BoolValue(v): s.writeBool(v)
@@ -44,6 +46,7 @@ proc serialize*(s: var MsgWriter; x: Value) {.raises: SerdeFailure.} =
     s.endMap()
 
 proc deserialize*(d: var MsgReader; t: typedesc[Value]): Value {.raises: SerdeFailure.} =
+  ## Read one complete subtree using the cursor's remaining budget.
   case d.peekMsgKind()
   of mpNil:
     discard d.readPresence()

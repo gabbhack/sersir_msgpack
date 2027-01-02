@@ -14,7 +14,7 @@
 
 ## Install
 
-Set up [Nimony and Pnak](https://github.com/gabbhack/sersir/blob/5b3984ab14894e2879903ced3c46c3feb0b72852/docs/compiler.md),
+Set up [Nimony and Pnak](https://github.com/gabbhack/sersir/blob/3df11abb53214a7825e2b059308e8761a2c6d20c/docs/compiler.md),
 then fetch MessagePack in a new directory.
 
 ```sh
@@ -54,6 +54,6 @@ adds more.
 
 - [Choose between a record, a table and a tree](docs/guide.md#choose-a-map-representation)
 - [Process a batch](docs/recipes.md) · [Read consecutive messages](examples/cursor.nim) · [Set limits](docs/guide.md#bound-a-binary-payload)
-- [Wire format](docs/wire.md) · [Write a codec](https://github.com/gabbhack/sersir/blob/5b3984ab14894e2879903ced3c46c3feb0b72852/docs/codecs.md) · [Contributing](CONTRIBUTING.md)
+- [Wire format](docs/wire.md) · [Write a codec](https://github.com/gabbhack/sersir/blob/3df11abb53214a7825e2b059308e8761a2c6d20c/docs/codecs.md) · [Contributing](CONTRIBUTING.md)
 
-[1.0.0-rc.2](CHANGELOG.md) · [Protocol 4](sersir_msgpack.nimble) · [MIT](LICENSE)
+[1.0.0-rc.3](CHANGELOG.md) · [Protocol 4](sersir_msgpack.nimble) · [MIT](LICENSE)

@@ -10,14 +10,16 @@ type
   InputView = object
     bytes: openArray[byte]
     budget: DecodeLimits
-  MsgReader* = object
-    view: InputView
-    pos, depth: int
-    records: array[MaxDepth, int]
-    lend: bool
-  MsgKind* = enum
-    mpNil, mpBool, mpUnsigned, mpSigned, mpFloat32, mpFloat64,
-    mpString, mpBinary, mpExt, mpArray, mpMap
+  MsgReader* = ## A non-copyable cursor over stable input with one shared decode budget.
+    object
+      view: InputView
+      pos, depth: int
+      records: array[MaxDepth, int]
+      lend: bool
+  MsgKind* = ## Marker families distinguish integer signs and floating-point widths.
+    enum
+      mpNil, mpBool, mpUnsigned, mpSigned, mpFloat32, mpFloat64,
+      mpString, mpBinary, mpExt, mpArray, mpMap
 
 proc `=copy`(dest: var MsgReader; src: MsgReader) {.error.}
 proc `=dup`(src: MsgReader): MsgReader {.error.}
@@ -30,13 +32,16 @@ func checkedInput(input: openArray[byte]; limits: DecodeLimits): InputView {.rai
   result = InputView(bytes: input, budget: limits)
 
 template reader*(input: openArray[byte]): MsgReader =
+  ## Read owned values with the default limits. Use `fromMsgPackBorrowed` for spans.
   MsgReader(view: InputView(bytes: input, budget: DefaultDecodeLimits))
 
 template reader*(input: openArray[byte]; limits: DecodeLimits): MsgReader =
   ## Share one budget across consecutive MessagePack values, including those skipped by the cursor.
   MsgReader(view: checkedInput(input, limits))
 
-func position*(d: MsgReader): int = d.pos
+func position*(d: MsgReader): int =
+  ## Return the byte offset of the next unread marker or payload.
+  d.pos
 
 func peek(d: MsgReader): byte {.raises: SerdeFailure.} =
   if d.pos < 0 or d.pos >= d.view.bytes.len: reject(invalidSyntax, "truncated MessagePack")
@@ -90,10 +95,12 @@ func length(d: var MsgReader; width: int): int {.raises: SerdeFailure.} =
   result = int(n)
 
 func readPresence*(d: var MsgReader): bool {.raises: SerdeFailure.} =
+  ## Consume nil for an absent option. Leave a present value for its codec.
   result = d.peek() != 0xc0
   if not result: inc d.pos
 
 func readBool*(d: var MsgReader): bool {.raises: SerdeFailure.} =
+  ## Read a true or false marker.
   case d.tag()
   of 0xc2: result = false
   of 0xc3: result = true
@@ -126,10 +133,16 @@ func integer[I: int64|uint64](d: var MsgReader; t: typedesc[I]): I {.raises: Ser
     if x < 0: reject(outOfRange, "negative unsigned integer")
   result = I(x)
 
-func readUInt*(d: var MsgReader): uint64 {.raises: SerdeFailure.} = d.integer(uint64)
-func readInt*(d: var MsgReader): int64 {.raises: SerdeFailure.} = d.integer(int64)
+func readUInt*(d: var MsgReader): uint64 {.raises: SerdeFailure.} =
+  ## Read a nonnegative integer from either integer family.
+  d.integer(uint64)
+
+func readInt*(d: var MsgReader): int64 {.raises: SerdeFailure.} =
+  ## Read an integer representable as `int64`.
+  d.integer(int64)
 
 func readFloat*[F: SomeFloat](d: var MsgReader; t: typedesc[F]): F {.raises: SerdeFailure.} =
+  ## Read either float width and reject finite overflow when narrowing.
   case d.tag()
   of 0xca: result = F(fromBits(uint32(d.word(4))))
   of 0xcb:
@@ -162,33 +175,46 @@ proc text(d: var MsgReader): TextSpan {.raises: SerdeFailure.} =
   result = takeUtf8(d.view.bytes, d.pos, n)
 
 func readByteSpan*(d: var MsgReader): ByteSpan {.raises: SerdeFailure.} =
+  ## Return the binary payload range while reading a borrowed document.
   if not d.lend: reject(unsupportedValue, "ByteSpan requires fromMsgPackBorrowed")
   result = d.binary()
+
 proc readTextSpan*(d: var MsgReader): TextSpan {.raises: SerdeFailure.} =
+  ## Return a validated UTF-8 range while reading a borrowed document.
   if not d.lend: reject(unsupportedValue, "TextSpan requires fromMsgPackBorrowed")
   result = d.text()
 
 proc readBytes*(d: var MsgReader): seq[byte] {.raises: SerdeFailure.} =
+  ## Copy one binary payload into an owned sequence.
   let part = d.binary()
   result = @(d.view.bytes.slice(part))
+
 proc readString*(d: var MsgReader): string {.raises: SerdeFailure.} =
+  ## Validate and copy one UTF-8 string.
   let part = d.text()
   result = ""
   result.add d.view.bytes.chars.slice(part)
 
 proc applyBytes*[R](d: var MsgReader;
     consume: proc (data: openArray[byte]): R {.raises: SerdeFailure.}): R {.raises: SerdeFailure.} =
+  ## Pass a binary payload to a callback without copying.
   let part = d.binary()
   result = consume(d.view.bytes.slice(part))
+
 proc applyChars*[R](d: var MsgReader;
     consume: proc (data: openArray[char]): R {.raises: SerdeFailure.}): R {.raises: SerdeFailure.} =
+  ## Pass a validated UTF-8 string to a callback without copying.
   let part = d.text()
   result = consume(d.view.bytes.chars.slice(part))
 
-type ContainerKind = enum elements, pairsOfValues
+type ContainerKind = enum elements, pairsOfValues, recordFields
+
+func currentSlot(d: MsgReader): int {.inline, raises: SerdeFailure,
+    ensures: result >= 0 and result < MaxDepth.} =
+  if d.depth <= 0 or d.depth > MaxDepth: reject(invalidValue, "outside container")
+  result = d.depth - 1
 
 func container(d: var MsgReader; kind: ContainerKind): int {.raises: SerdeFailure.} =
-  if d.depth >= min(MaxDepth, d.view.budget.maxDepth): reject(outOfRange, "container depth exceeded")
   let fixed = if kind == elements: 0x90 else: 0x80
   let long = if kind == elements: 0xdc else: 0xde
   let m = int(d.tag())
@@ -197,6 +223,7 @@ func container(d: var MsgReader; kind: ContainerKind): int {.raises: SerdeFailur
   elif m == long+1: result = d.length(4)
   elif kind == elements: reject(wrongType, "expected array")
   else: reject(wrongType, "expected map")
+  if d.depth >= min(MaxDepth, d.view.budget.maxDepth): reject(outOfRange, "container depth exceeded")
   if result > d.view.budget.maxItems or result > d.view.budget.maxTotalItems:
     reject(outOfRange, "container item limit exceeded")
   # At least one marker byte per child, even for nil and empty strings.
@@ -205,29 +232,60 @@ func container(d: var MsgReader; kind: ContainerKind): int {.raises: SerdeFailur
   if result > capacity: reject(invalidSyntax, "truncated container")
   d.view.budget.maxTotalItems -= result
   inc d.depth
+  d.records[d.currentSlot()] = if kind == recordFields: result else: -1
 
-func openSeq*(d: var MsgReader): ContainerSize {.raises: SerdeFailure.} = ExactCount(length: d.container(elements))
+func closeContainer(d: var MsgReader) {.inline, raises: SerdeFailure.} =
+  d.records[d.currentSlot()] = -1
+  dec d.depth
+
+func openSeq*(d: var MsgReader): ContainerSize {.raises: SerdeFailure.} =
+  ## Read an array header and account for its elements.
+  ExactCount(length: d.container(elements))
+
 func nextElement*(d: var MsgReader; index: ElementPosition; count: ContainerSize): bool {.inline,
-    raises: SerdeFailure.} = int(index) < count.exactSize()
-func closeSeq*(d: var MsgReader) = dec d.depth
-func openMap*(d: var MsgReader): ContainerSize {.raises: SerdeFailure.} = ExactCount(length: d.container(pairsOfValues))
-func nextKey*(d: var MsgReader; index: PairPosition; count: ContainerSize): bool {.raises: SerdeFailure.} = int(index) <
-    count.exactSize()
-func nextValue*(d: var MsgReader; index: PairPosition) = discard
-func closeMap*(d: var MsgReader) = dec d.depth
-func recordMode*(d: MsgReader): NamedLayout = NamedLayout()
+    raises: SerdeFailure.} =
+  ## Test the next zero-based array position against its declared length.
+  if int(index) < 0: reject(invalidValue, "negative element position")
+  result = int(index) < count.exactSize()
 
-func recordSlot(d: MsgReader): int {.inline, raises: SerdeFailure,
-    ensures: result >= 0 and result < MaxDepth.} =
-  let index = d.depth - 1
-  if index < 0 or index >= MaxDepth: reject(invalidValue, "outside record")
-  result = index
+func closeSeq*(d: var MsgReader) {.raises: SerdeFailure.} =
+  ## Leave an array after reading all its elements.
+  d.closeContainer()
+
+func openMap*(d: var MsgReader): ContainerSize {.raises: SerdeFailure.} =
+  ## Read a map header and account for its pairs.
+  ExactCount(length: d.container(pairsOfValues))
+
+func nextKey*(d: var MsgReader; index: PairPosition; count: ContainerSize): bool {.raises: SerdeFailure.} =
+  ## Test the next zero-based pair position against the declared count.
+  if int(index) < 0: reject(invalidValue, "negative pair position")
+  result = int(index) < count.exactSize()
+
+func nextValue*(d: var MsgReader; index: PairPosition) =
+  ## A map value follows its key with no separator.
+  discard
+
+func closeMap*(d: var MsgReader) {.raises: SerdeFailure.} =
+  ## Leave a map after reading its pairs.
+  d.closeContainer()
+
+func recordMode*(d: MsgReader): NamedLayout =
+  ## Decode records as maps with UTF-8 field names.
+  NamedLayout()
 
 func openRecord*(d: var MsgReader) {.raises: SerdeFailure.} =
-  let n = d.container(pairsOfValues)
-  d.records[d.recordSlot()] = n
+  ## Begin a record and remember its declared field count.
+  discard d.container(recordFields)
+
+func hasField(d: MsgReader; index: RecordPosition): bool {.inline, raises: SerdeFailure.} =
+  let n = d.records[d.currentSlot()]
+  if n < 0: reject(invalidValue, "outside record")
+  if int(index) < 0: reject(invalidValue, "negative record position")
+  result = int(index) < n
+
 proc nextField*(d: var MsgReader; index: RecordPosition; count: int): NamedField {.raises: SerdeFailure.} =
-  if int(index) >= d.records[d.recordSlot()]: return NameEnd()
+  ## Read the next field name or report the end of the record.
+  if not d.hasField(index): return NameEnd()
   result = ByName(name: d.readString())
 
 func ownedKey(chars: openArray[char]): string =
@@ -255,7 +313,8 @@ func expectedMsgKey(d: var MsgReader; names: openArray[string]; hint: SpellingHi
 
 proc nextMatchedField*(d: var MsgReader; index: RecordPosition; names: openArray[string]; expected: SpellingHint;
     plan: openArray[KeyPlanEntry]; canSkip: bool): MatchedField {.raises: SerdeFailure.} =
-  if int(index) >= d.records[d.recordSlot()]: return MatchEnd()
+  ## Match the next key against the schema and optionally skip an unknown value.
+  if not d.hasField(index): return MatchEnd()
   if d.expectedMsgKey(names, expected):
     return MatchHit(spelling: expected.id)
   let part = d.text()
@@ -266,9 +325,13 @@ proc nextMatchedField*(d: var MsgReader; index: RecordPosition; names: openArray
     atPath(ownedKey(d.view.bytes.chars.slice(part))): d.skipValue()
     return MatchSkipped()
   result = MatchUnknown(name: ownedKey(d.view.bytes.chars.slice(part)))
-func closeRecord*(d: var MsgReader) = d.closeMap()
+
+func closeRecord*(d: var MsgReader) {.raises: SerdeFailure.} =
+  ## Leave a record after processing all fields.
+  d.closeContainer()
 
 func extHeader*(d: var MsgReader): tuple[code: int8; size: int] {.raises: SerdeFailure.} =
+  ## Consume an extension header and check that its payload fits the input and budget.
   let m = d.tag()
   var n = 0
   case m
@@ -281,6 +344,7 @@ func extHeader*(d: var MsgReader): tuple[code: int8; size: int] {.raises: SerdeF
   result = (code: code, size: n)
 
 func timestampBody*(d: var MsgReader; n: int): Timestamp {.raises: SerdeFailure.} =
+  ## Read and validate the payload of a type -1 extension.
   case n
   of 4: result = Timestamp(seconds: int64(d.word(4)))
   of 8:
@@ -293,14 +357,18 @@ func timestampBody*(d: var MsgReader; n: int): Timestamp {.raises: SerdeFailure.
   checkNanos(result.nanoseconds)
 
 proc extBody*(d: var MsgReader; code: int8; n: int): Extension {.raises: SerdeFailure.} =
+  ## Copy the opaque payload following an extension header.
   let part = d.take(n)
   result = Extension(code: code, data: @(d.view.bytes.slice(part)))
 
 proc deserialize*(d: var MsgReader; t: typedesc[Extension]): Extension {.raises: SerdeFailure.} =
+  ## Read an opaque extension. Use `Timestamp` for type -1.
   let ext = d.extHeader()
   if ext.code == -1: reject(wrongType, "use Timestamp for type -1")
   result = d.extBody(ext.code, ext.size)
+
 func deserialize*(d: var MsgReader; t: typedesc[Timestamp]): Timestamp {.raises: SerdeFailure.} =
+  ## Read a MessagePack timestamp in its 32-, 64- or 96-bit form.
   let ext = d.extHeader()
   if ext.code != -1: reject(wrongType, "expected timestamp")
   result = d.timestampBody(ext.size)
@@ -330,6 +398,7 @@ proc skipValue*(d: var MsgReader) {.raises: SerdeFailure.} =
     d.closeMap()
 
 func finishRead*(d: var MsgReader) {.raises: SerdeFailure.} =
+  ## Require at least one byte consumed, no open containers and no trailing data.
   if d.depth != 0: reject(invalidSyntax, "unfinished container")
   if d.pos != d.view.bytes.len: reject(trailingData, "trailing MessagePack data")
   if d.pos == 0: reject(invalidSyntax, "empty MessagePack input")
@@ -350,6 +419,7 @@ proc fromMsgPackBorrowed*[T: Deserializable[MsgReader]](input: openArray[byte]; 
     limits = DefaultDecodeLimits): Borrowed[T,
     byte] {.raises: SerdeFailure.} =
   ## Keep a single borrow of the input, even for nested text and binary fields.
+  ## A plain `reader` does not enable span reads, even with `sersir.decodeBorrowed`.
   # Construct in the adapter, not in the caller's default(T) scope.
   var d = reader(input, limits)
   d.lend = true

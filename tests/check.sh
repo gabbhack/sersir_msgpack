@@ -19,6 +19,14 @@ for test in tests/t*.nim; do
   done
 done
 
+if [ "${1:-}" != --check-only ]; then
+  echo tests/writerheap.nim
+  for backend in c n; do
+    "$compiler" --silentMake --path:"$PWD/src" --path:"${SERSIR:-../sersir}/src" \
+      --nimcache:"$tmp/capped" "$backend" -d:nimMaxHeap=1 -d:nimHardenOutOfMem -r tests/writerheap.nim
+  done
+fi
+
 reject() {
   file="$tmp/$1.nim"
   cat > "$file"
@@ -45,6 +53,16 @@ proc change() =
     let doc = fromMsgPackBorrowed(input, ByteSpan)
     input.add 0'u8
     discard doc[doc.value]
+  except SerdeFailure: discard
+change()
+NIM
+reject overwriteInput "'input' is borrowed and cannot be mutated" <<'NIM'
+import sersir_msgpack
+proc change() =
+  var input = @[0xc4'u8, 1, 120]
+  try:
+    let doc = fromMsgPackBorrowed(input, ByteSpan)
+    toMsgPackInto(input, doc)
   except SerdeFailure: discard
 change()
 NIM
