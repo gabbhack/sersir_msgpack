@@ -235,11 +235,15 @@ func writeField*(s: var MsgWriter; index: RecordPosition; name: string) {.raises
 
 template keyCheck(name: static[string]; witness: typed): int {.plugin: "keycheck".}
 
+# Passing the unused index by value keeps writer selection ahead of index evaluation.
+func appendKey[P: RecordPosition](s: var MsgWriter; index: P; name: string; knownUtf8: bool) {.inline,
+    raises: SerdeFailure.} =
+  if knownUtf8: s.writeUtf8(name)
+  else: s.writeString(name)
+
 template writeStaticField*[P: RecordPosition](s: var MsgWriter; index: P; name: static[string]) =
   ## Validate a field literal at compile time. Reject invalid names only when written.
-  discard index
-  if keyCheck(name, (P, )) == -1: s.writeUtf8(name)
-  else: s.writeString(name)
+  appendKey(s, index, name, keyCheck(name, (P, )) == -1)
 
 func endRecord*(s: var MsgWriter) {.raises: SerdeFailure.} =
   ## Leave a record after emitting its fields.

@@ -21,6 +21,25 @@ func takeIndex(i: var int): RecordPosition =
   result = RecordPosition(i)
   inc i
 
+func selectSlot(i: int; calls: var int): int =
+  inc calls
+  result = i
+
+try:
+  var outputs = [writer(), writer()]
+  var i, calls = 0
+  outputs[0].beginRecord(1)
+  outputs[selectSlot(i, calls)].writeStaticField(takeIndex(i), "a")
+  outputs[0].writeBool(true)
+  outputs[0].endRecord()
+  outputs[1].writeBool(false)
+  let first = outputs[0].finishWrite()
+  let second = outputs[1].finishWrite()
+  assert calls == 1 and i == 1
+  assert first == @[0x81'u8, 0xa1, 97, 0xc3]
+  assert second == @[0xc2'u8]
+except SerdeFailure as failure: panic diagnostic(failure).message
+
 try:
   var s = writer()
   var i = 0
