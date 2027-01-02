@@ -56,7 +56,7 @@ except SerdeFailure as failure:
 Output: `Queued label for packing`
 
 Keep `input` alive and unchanged until the last use of `doc`.
-The [unstable borrowing API](https://github.com/gabbhack/sersir/blob/64c126ab8d16b4ae1adf5ace8e842cd4d8725036/docs/ownership.md#borrow-a-document)
+The [unstable borrowing API](https://github.com/gabbhack/sersir/blob/5b3984ab14894e2879903ced3c46c3feb0b72852/docs/ownership.md#borrow-a-document)
 also lets you [forward a job without a second decode](../examples/borrowed.nim).
 
 ## Reuse output storage
@@ -86,5 +86,5 @@ except SerdeFailure as failure:
 
 Output: `Track order 42`
 
-Use a [separate buffer](https://github.com/gabbhack/sersir/blob/64c126ab8d16b4ae1adf5ace8e842cd4d8725036/docs/ownership.md#reuse-a-writer-buffer)
+Use a [separate buffer](https://github.com/gabbhack/sersir/blob/5b3984ab14894e2879903ced3c46c3feb0b72852/docs/ownership.md#reuse-a-writer-buffer)
 for output. Send each parcel before encoding the next one.
