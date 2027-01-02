@@ -44,7 +44,7 @@ in `0..999999999`.
 | `seq[byte]`, `ByteSpan` | bin | Not interchangeable with str or an array of integers. `byte` aliases `uint8`. |
 | `openArray[char]`, `openArray[byte]` | str, bin | Write-only slices. For a scoped read use `readChars` or `readByteSlice`. |
 | Other `seq`, all fixed arrays, tuples | array | Fixed arrays and tuples require the exact element count. Use `array[N, byte]` for a fixed array of numbers. |
-| Object, native sum | map | Field names are strings. The default for a sum is `{constructor: {fields...}}`. [Other layouts](https://github.com/gabbhack/sersir/blob/5b3984ab14894e2879903ced3c46c3feb0b72852/docs/models.md#choose-a-named-sum-layout) need a leading tag or disjoint field names. |
+| Object, native sum | map | Field names are strings. The default for a sum is `{constructor: {fields...}}`. [Other layouts](https://github.com/gabbhack/sersir/blob/3df11abb53214a7825e2b059308e8761a2c6d20c/docs/models.md#choose-a-named-sum-layout) need a leading tag or disjoint field names. |
 | `Table[K,V]` | map | Count pairs. No conversion of arbitrary keys to strings. |
 | `Extension` | fixext or ext | Opaque payload, signed code. Applications should use 0..127. Code -1 requires `Timestamp`. |
 | `Timestamp` | ext -1 | [Select the smallest lossless representation](#exchange-a-timestamp). |
@@ -75,7 +75,7 @@ See [how to choose a map representation](guide.md#choose-a-map-representation).
   trees and skipped values. The writer also stops at 128. Exceeding
   either limit raises `outOfRange`.
 - [Budget for binary payloads](guide.md#bound-a-binary-payload) and for
-  the decoded model. For [diagnostics](https://github.com/gabbhack/sersir/blob/5b3984ab14894e2879903ced3c46c3feb0b72852/docs/limits.md#find-the-failing-field),
+  the decoded model. For [diagnostics](https://github.com/gabbhack/sersir/blob/3df11abb53214a7825e2b059308e8761a2c6d20c/docs/limits.md#find-the-failing-field),
   string keys use RFC 6901 escaping. Other map entries use `/i/key` or `/i/value`.
 
 ## Work with a cursor
@@ -87,7 +87,7 @@ MessagePack markers. `position` reports the current offset. `skipValue()`
 consumes one value. [See the cursor in use](../examples/cursor.nim).
 
 Call `finishRead()` after the last value and discard the cursor on
-failure. A [custom writer](https://github.com/gabbhack/sersir/blob/5b3984ab14894e2879903ced3c46c3feb0b72852/docs/codecs.md)
+failure. A [custom writer](https://github.com/gabbhack/sersir/blob/3df11abb53214a7825e2b059308e8761a2c6d20c/docs/codecs.md)
 must honor container counts. The adapter trusts those counts. The adapter raises
 `invalidValue` for negative container counts, negative element, pair or
 field lookups, field lookups outside records and attempts to close a
